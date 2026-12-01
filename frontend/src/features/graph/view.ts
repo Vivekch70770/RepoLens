@@ -47,6 +47,7 @@ export interface ViewOptions {
   depth: number
   collapsed: string[]
   expandedFolders: string[]
+  expandedModules?: string[]
   showInferred: boolean
   hiddenLanguages: string[]
   hideTests: boolean
@@ -56,12 +57,19 @@ export interface ViewOptions {
 const folderAtDepth = (folder: string, depth: number) =>
   folder.split('/').filter(Boolean).slice(0, depth).join('/') || '(root)'
 
+const moduleAtPath = (node: GraphNode) =>
+  node.module?.trim() || node.folder.split('/').filter(Boolean)[0] || '(root)'
+
 function groupKey(n: GraphNode, o: ViewOptions): { key: string; type?: 'folder' | 'module' } | null {
   if (o.granularity === 'folders') {
     const key = folderAtDepth(n.folder, o.depth)
     return o.expandedFolders.includes(key) ? null : { key, type: 'folder' }
   }
-  if (o.granularity === 'modules') return { key: n.module || '(root)', type: 'module' }
+  if (o.granularity === 'modules') {
+    const key = moduleAtPath(n)
+    if (o.expandedModules?.includes(key)) return null
+    return { key, type: 'module' }
+  }
   const collapsedAncestor = o.collapsed
     .filter((c) => n.id.startsWith(c + '/'))
     .sort((a, b) => a.length - b.length)[0]

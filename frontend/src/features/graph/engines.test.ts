@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GraphNode } from '../../types/api'
 import { forceGraphBounds, nodeRadiusFor, runForceLayout } from './forceLayout'
-import { buildTreemapTree, findTreemapNode, squarifyTreemap } from './treemap'
+import { buildTreemapTree, findTreemapItem, findTreemapNode, squarifyTreemap } from './treemap'
 import type { View } from './view'
 
 const sampleView: View = {
@@ -192,6 +192,15 @@ describe('treemap', () => {
     const srcCore = findTreemapNode(root, 'src/core')
     expect(srcCore.files).toBe(2)
     expect(srcCore.loc).toBe(420)
+    expect(srcCore.inDegree).toBe(6)
+    expect(srcCore.outDegree).toBe(4)
+    expect(findTreemapItem(root, 'src/core/app.py')).toMatchObject({
+      kind: 'file',
+      loc: 300,
+      size: 9000,
+      inDegree: 2,
+      outDegree: 3,
+    })
   })
 
   it('lays out squarified rectangles inside bounds with positive dimensions', () => {

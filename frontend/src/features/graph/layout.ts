@@ -2,8 +2,20 @@ import dagre from '@dagrejs/dagre'
 import type { View, ViewEdge, ViewNode } from './view'
 
 export const NODE_W = 276
-export const NODE_H = 82
+export const NODE_H = 96
+export const MODULE_NODE_H = 166
 export type GraphLayout = 'LR' | 'TB' | 'GRID'
+const MAX_NODES_PER_RANK = 8
+const RANK_GAP = 88
+const NODE_GAP = 32
+
+export function nodeHeightFor(node: Pick<ViewNode, 'kind' | 'groupType'>): number {
+  return node.kind === 'group' ? MODULE_NODE_H : NODE_H
+}
+
+export function nodeSizeFor(node: Pick<ViewNode, 'kind' | 'groupType'>): { width: number; height: number } {
+  return { width: NODE_W, height: nodeHeightFor(node) }
+}
 
 function connectedComponents(nodes: ViewNode[], edges: ViewEdge[]): { nodes: ViewNode[]; edges: ViewEdge[] }[] {
   const adj = new Map<string, string[]>()
@@ -59,7 +71,7 @@ function layoutDagreComponent(
     return {
       positions: { [nodes[0].id]: { x: 0, y: 0 } },
       width: NODE_W,
-      height: NODE_H,
+      height: nodeHeightFor(nodes[0]),
     }
   }
 
@@ -75,34 +87,62 @@ function layoutDagreComponent(
     acyclicer: 'greedy',
   })
   g.setDefaultEdgeLabel(() => ({}))
-  for (const n of nodes) g.setNode(n.id, { width: NODE_W, height: NODE_H })
+  for (const n of nodes) g.setNode(n.id, nodeSizeFor(n))
   for (const e of edges) g.setEdge(e.source, e.target)
   dagre.layout(g)
 
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  const raw: Record<string, { x: number; y: number }> = {}
-  for (const n of nodes) {
-    const p = g.node(n.id)
-    const x = (p?.x ?? 0) - NODE_W / 2
-    const y = (p?.y ?? 0) - NODE_H / 2
-    raw[n.id] = { x, y }
-    minX = Math.min(minX, x)
-    minY = Math.min(minY, y)
-    maxX = Math.max(maxX, x + NODE_W)
-    maxY = Math.max(maxY, y + NODE_H)
+  const ranks = new Map<number, ViewNode[]>()
+  for (const node of nodes) {
+    const position = g.node(node.id)
+    const rank = Math.round(direction === 'LR' ? position.x : position.y)
+    const group = ranks.get(rank) ?? []
+    group.push(node)
+    ranks.set(rank, group)
   }
 
-  const normalized: Record<string, { x: number; y: number }> = {}
-  for (const [id, p] of Object.entries(raw)) {
-    normalized[id] = { x: p.x - minX, y: p.y - minY }
+  const positions: Record<string, { x: number; y: number }> = {}
+  let width = 0
+  let height = 0
+  let rankOffset = 0
+  const crossSizeFor = (node: ViewNode) => direction === 'LR' ? nodeHeightFor(node) : NODE_W
+  for (const rank of [...ranks.keys()].sort((a, b) => a - b)) {
+    const ordered = ranks.get(rank)!.sort((a, b) => {
+      const aPosition = g.node(a.id)
+      const bPosition = g.node(b.id)
+      return direction === 'LR' ? aPosition.y - bPosition.y : aPosition.x - bPosition.x
+    })
+    const chunks: ViewNode[][] = []
+    for (let index = 0; index < ordered.length; index += MAX_NODES_PER_RANK) {
+      chunks.push(ordered.slice(index, index + MAX_NODES_PER_RANK))
+    }
+
+    const chunkSizes = chunks.map((chunk) => chunk.reduce(
+      (total, node) => total + crossSizeFor(node), 0,
+    ) + NODE_GAP * Math.max(0, chunk.length - 1))
+    const maxChunkSize = Math.max(...chunkSizes)
+
+    chunks.forEach((chunk, chunkIndex) => {
+      let nodeOffset = (maxChunkSize - chunkSizes[chunkIndex]) / 2
+      for (const node of chunk) {
+        const crossSize = crossSizeFor(node)
+        positions[node.id] = direction === 'LR'
+          ? { x: rankOffset, y: nodeOffset }
+          : { x: nodeOffset, y: rankOffset }
+        nodeOffset += crossSize + NODE_GAP
+      }
+      rankOffset += NODE_W + RANK_GAP
+    })
+
+    if (direction === 'LR') height = Math.max(height, maxChunkSize)
+    else width = Math.max(width, maxChunkSize)
   }
+
+  if (direction === 'LR') width = rankOffset - RANK_GAP
+  else height = rankOffset - RANK_GAP
   return {
-    positions: normalized,
-    width: Math.max(NODE_W, maxX - minX),
-    height: Math.max(NODE_H, maxY - minY),
+    positions,
+    width: Math.max(NODE_W, width),
+    height: Math.max(NODE_H, height),
   }
 }
 
@@ -116,10 +156,20 @@ export function layoutView(view: View, direction: GraphLayout = 'GRID'): Record<
       (a, b) => (b.in_degree + b.out_degree) - (a.in_degree + a.out_degree) || a.label.localeCompare(b.label),
     )
     const positions: Record<string, { x: number; y: number }> = {}
+    const rowHeights: number[] = []
+    for (let index = 0; index < ordered.length; index++) {
+      const row = Math.floor(index / columns)
+      rowHeights[row] = Math.max(rowHeights[row] ?? 0, nodeHeightFor(ordered[index]))
+    }
+    const rowTops: number[] = []
+    for (let row = 0; row < rowHeights.length; row++) {
+      rowTops[row] = row === 0 ? 24 : rowTops[row - 1] + rowHeights[row - 1] + 28
+    }
     ordered.forEach((node, index) => {
+      const row = Math.floor(index / columns)
       positions[node.id] = {
         x: 24 + (index % columns) * (NODE_W + 44),
-        y: 24 + Math.floor(index / columns) * (NODE_H + 28),
+        y: rowTops[row],
       }
     })
     return positions

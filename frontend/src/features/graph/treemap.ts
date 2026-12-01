@@ -111,6 +111,8 @@ export function buildTreemapTree(
     let files = 0
     let maxCc = 0
     let funcs = 0
+    let inDegree = 0
+    let outDegree = 0
     const langWeights = new Map<string, number>()
 
     for (const c of item.children) {
@@ -121,6 +123,8 @@ export function buildTreemapTree(
       files += c.files
       maxCc = Math.max(maxCc, c.maxComplexity)
       funcs += c.functions
+      inDegree += c.inDegree
+      outDegree += c.outDegree
       if (c.language) langWeights.set(c.language, (langWeights.get(c.language) ?? 0) + c.value)
     }
     item.value = val
@@ -129,6 +133,8 @@ export function buildTreemapTree(
     item.files = files
     item.maxComplexity = maxCc
     item.functions = funcs
+    item.inDegree = inDegree
+    item.outDegree = outDegree
     let topLang: string | null = null
     let topW = -1
     for (const [lang, w] of langWeights) {
@@ -142,16 +148,18 @@ export function buildTreemapTree(
   return root
 }
 
-export function findTreemapNode(root: TreemapItem, path: string): TreemapItem {
-  if (!path) return root
-  const parts = path.split('/').filter(Boolean)
-  let cur = root
-  for (const part of parts) {
-    const next = cur.children.find((c) => c.kind === 'dir' && c.name === part)
-    if (!next) return root
-    cur = next
+export function findTreemapItem(root: TreemapItem, path: string): TreemapItem | null {
+  if (root.path === path) return root
+  for (const child of root.children) {
+    const found = findTreemapItem(child, path)
+    if (found) return found
   }
-  return cur
+  return null
+}
+
+export function findTreemapNode(root: TreemapItem, path: string): TreemapItem {
+  const found = findTreemapItem(root, path)
+  return found?.kind === 'dir' ? found : root
 }
 
 function worstAspect(row: { area: number }[], sideLength: number): number {

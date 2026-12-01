@@ -26,6 +26,34 @@ const mediumView: View = {
   }),
 }
 
+const fanOutView: View = {
+  nodes: Array.from({ length: 25 }, (_, index) => {
+    const id = index === 0 ? 'modules/core' : `modules/leaf-${index}`
+    return {
+      id,
+      label: id,
+      kind: 'group' as const,
+      groupType: 'module' as const,
+      language: 'TypeScript',
+      files: 1,
+      loc: 20,
+      in_degree: index === 0 ? 0 : 1,
+      out_degree: index === 0 ? 24 : 0,
+      members: [id],
+      path: id,
+    }
+  }),
+  edges: Array.from({ length: 24 }, (_, index) => ({
+    id: `modules/core->modules/leaf-${index + 1}`,
+    source: 'modules/core',
+    target: `modules/leaf-${index + 1}`,
+    kind: 'verified' as const,
+    kinds: ['verified'] as ('verified' | 'inferred')[],
+    weight: 1,
+    cyclic: false,
+  })),
+}
+
 describe('layoutView', () => {
   it('orients layered layouts in the selected direction with readable node spacing', () => {
     const horizontal = layoutView(view, 'LR')
@@ -50,5 +78,28 @@ describe('layoutView', () => {
     expect(mediumView.nodes).toHaveLength(80)
     expect(mediumView.edges).toHaveLength(196)
     expect(width / height).toBeLessThan(4)
+  })
+
+  it('reflows large dependency layers into balanced columns without overlapping modules', () => {
+    const positions = layoutView(fanOutView, 'LR')
+    const nodes = fanOutView.nodes.map((node) => ({
+      ...positions[node.id],
+      width: NODE_W,
+      height: 166,
+    }))
+    const width = Math.max(...nodes.map((node) => node.x + node.width))
+    const height = Math.max(...nodes.map((node) => node.y + node.height))
+
+    expect(width / height).toBeLessThan(2)
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i]
+        const b = nodes[j]
+        expect(
+          a.x + a.width <= b.x || b.x + b.width <= a.x
+          || a.y + a.height <= b.y || b.y + b.height <= a.y,
+        ).toBe(true)
+      }
+    }
   })
 })

@@ -1,4 +1,4 @@
-import { ChevronsDownUp, ChevronsUpDown, ExternalLink, FileCode2, Folder, X } from 'lucide-react'
+import { Boxes, ChevronsDownUp, ChevronsUpDown, ExternalLink, FileCode2, Folder, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Badge, EdgeBadge, Spinner } from '../../components/ui'
 import { useAsync } from '../../hooks/useAsync'
@@ -13,7 +13,7 @@ export function NodeSidebar({ analysisId, node, onClose, floating = false }: {
   onClose: () => void
   floating?: boolean
 }) {
-  const { collapsed, expandedFolders, toggleCollapse, toggleExpandedFolder, granularity, depth, set } = useGraphUi()
+  const { collapsed, expandedFolders, expandedModules, toggleCollapse, toggleExpandedFolder, toggleExpandedModule, granularity, depth, set } = useGraphUi()
   const isFile = node.kind === 'file'
   const folderKey = node.path.split('/').slice(0, -1).slice(0, depth).join('/') || '(root)'
   const file = useAsync(() => (isFile ? api.file(analysisId, node.path) : Promise.resolve(null)), [analysisId, node.id])
@@ -40,8 +40,10 @@ export function NodeSidebar({ analysisId, node, onClose, floating = false }: {
           <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line bg-raised">
             {isFile ? (
               <FileCode2 className="h-3.5 w-3.5" style={{ color: languageColor(node.language) }} />
+            ) : node.groupType === 'module' ? (
+              <Boxes className="h-3.5 w-3.5 text-muted" />
             ) : (
-              <Folder className="h-3.5 w-3.5 text-teal" />
+              <Folder className="h-3.5 w-3.5 text-muted" />
             )}
           </div>
           <div className="min-w-0">
@@ -55,10 +57,11 @@ export function NodeSidebar({ analysisId, node, onClose, floating = false }: {
       <div className="flex-1 space-y-4 overflow-auto p-3.5 text-[13px]">
         {!isFile ? (
           <>
-            <div className="surface-group grid grid-cols-3 divide-x divide-line">
+            <div className="surface-group grid grid-cols-2 divide-x divide-y divide-line">
               <Stat l="Files" v={node.files} />
               <Stat l="LOC" v={node.loc} />
-              <Stat l="Links" v={node.in_degree + node.out_degree} />
+              <Stat l="Incoming" v={node.in_degree} />
+              <Stat l="Outgoing" v={node.out_degree} />
             </div>
             {node.groupType === 'folder' && (
               <button
@@ -67,6 +70,15 @@ export function NodeSidebar({ analysisId, node, onClose, floating = false }: {
               >
                 <ChevronsUpDown className="h-3.5 w-3.5" />
                 {granularity === 'folders' && expandedFolders.includes(node.path) ? 'Collapse folder' : 'Expand folder'}
+              </button>
+            )}
+            {node.groupType === 'module' && (
+              <button
+                className="btn w-full"
+                onClick={() => toggleExpandedModule(node.path)}
+              >
+                <ChevronsUpDown className="h-3.5 w-3.5" />
+                {expandedModules.includes(node.path) ? 'Collapse module' : 'Expand module files'}
               </button>
             )}
             <div>

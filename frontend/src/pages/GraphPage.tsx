@@ -2,7 +2,7 @@ import {
   Background, Controls, MarkerType, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type Node,
 } from '@xyflow/react'
 import {
-  Activity, AlertTriangle, ArrowRight, Download, Expand, Filter, Focus, GitFork, Layers, LayoutGrid, Minimize,
+  Activity, AlertTriangle, ArrowRight, Download, Expand, FileCode2, Filter, Focus, GitFork, FolderTree, Layers, LayoutGrid, Minimize,
   PanelRightClose, PanelRightOpen, RotateCcw, Search, Share2, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -10,7 +10,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { EmptyState, ErrorState, GraphSkeleton, SegmentedControl } from '../components/ui'
 import { downloadJson, exportGraphImage } from '../features/graph/exportImage'
 import { moduleClusterKey } from '../features/graph/forceLayout'
-import { layoutView, NODE_H, NODE_W, type GraphLayout } from '../features/graph/layout'
+import { layoutView, NODE_W, nodeHeightFor, type GraphLayout } from '../features/graph/layout'
 import { NetworkCanvas, type NetworkCanvasHandle } from '../features/graph/NetworkCanvas'
 import { NodeSidebar } from '../features/graph/NodeSidebar'
 import { RepoNode, type RepoNodeData } from '../features/graph/RepoNode'
@@ -24,7 +24,7 @@ import {
   useGraphUi, type GraphMode, type NetworkColorBy, type NetworkSizeBy, type TreemapColorBy, type TreemapMetric,
 } from '../stores/graph'
 import { useToasts, useUi } from '../stores/ui'
-import { complexityColor, formatNumber, languageColor } from '../utils/format'
+import { complexityColor, formatBytes, formatNumber, languageColor } from '../utils/format'
 import { useAnalysis } from './AnalysisLayout'
 
 const nodeTypes = { repo: RepoNode }
@@ -62,7 +62,12 @@ function GraphInner() {
 
   useEffect(() => {
     useGraphUi.getState().reset()
-    useGraphUi.getState().set({ showInferred: showInferredByDefault, mode: requestedMode })
+    useGraphUi.getState().set({
+      showInferred: showInferredByDefault,
+      mode: requestedMode,
+      granularity: requestedMode === 'architecture' ? 'modules' : 'files',
+      expandedModules: [],
+    })
     fittedKey.current = null
   }, [id, showInferredByDefault, requestedMode])
 
@@ -94,12 +99,13 @@ function GraphInner() {
       depth: ui.depth,
       collapsed: ui.collapsed,
       expandedFolders: ui.expandedFolders,
+      expandedModules: ui.expandedModules,
       showInferred: ui.showInferred,
       hiddenLanguages: ui.languages,
       hideTests: ui.hideTests,
       query,
     }) : null,
-    [data.data, ui.granularity, ui.depth, ui.collapsed, ui.expandedFolders, ui.showInferred, ui.languages, ui.hideTests, query],
+    [data.data, ui.granularity, ui.depth, ui.collapsed, ui.expandedFolders, ui.expandedModules, ui.showInferred, ui.languages, ui.hideTests, query],
   )
 
   const selectedInView = view?.nodes.find((n) => n.id === ui.selected) ?? null
@@ -154,9 +160,9 @@ function GraphInner() {
   }, [ui.selected, ui.mode, data.data, capped.view])
 
   const handleExpandGroup = useCallback((path: string, groupType?: 'folder' | 'module') => {
-    if (groupType !== 'folder') return
-    if (ui.granularity === 'folders') ui.toggleExpandedFolder(path)
-    else if (ui.granularity === 'files') ui.toggleCollapse(path)
+    if (groupType === 'module') ui.toggleExpandedModule(path)
+    else if (groupType === 'folder' && ui.granularity === 'folders') ui.toggleExpandedFolder(path)
+    else if (groupType === 'folder' && ui.granularity === 'files') ui.toggleCollapse(path)
   }, [ui])
 
   const { nodes, edges } = useMemo(() => {
@@ -168,7 +174,7 @@ function GraphInner() {
       position: positions[n.id] ?? { x: 0, y: 0 },
       draggable: true,
       initialWidth: NODE_W,
-      initialHeight: NODE_H,
+      initialHeight: nodeHeightFor(n),
       data: {
         label: n.label,
         path: n.path,
@@ -179,6 +185,8 @@ function GraphInner() {
         loc: n.loc,
         inDegree: n.in_degree,
         outDegree: n.out_degree,
+        members: n.members,
+        nodeHeight: nodeHeightFor(n),
         maxComplexity: n.max_complexity,
         languageCounts: n.languageCounts,
         dim: dimming && !conn.nodes.has(n.id),
@@ -214,14 +222,14 @@ function GraphInner() {
   // Fit architecture view cleanly on mode/layout/granularity switches without excessive zoom-out
   useEffect(() => {
     if (ui.mode !== 'architecture' || data.loading || !data.data || !capped.view?.nodes.length) return
-    const key = `${id}:${ui.layout}:${ui.granularity}:${ui.depth}:${ui.collapsed.join('|')}:${ui.expandedFolders.join('|')}:${ui.focusMode}`
+    const key = `${id}:${ui.layout}:${ui.granularity}:${ui.depth}:${ui.collapsed.join('|')}:${ui.expandedFolders.join('|')}:${ui.expandedModules.join('|')}:${ui.focusMode}`
     if (fittedKey.current === key) return
     const timer = setTimeout(() => {
       flow.fitView({ padding: 0.12, minZoom: 0.12, maxZoom: 1.05, duration: 240 })
       fittedKey.current = key
     }, 60)
     return () => clearTimeout(timer)
-  }, [id, ui.mode, ui.layout, ui.granularity, ui.depth, ui.collapsed, ui.expandedFolders, ui.focusMode, data.loading, data.data, capped.view, flow])
+  }, [id, ui.mode, ui.layout, ui.granularity, ui.depth, ui.collapsed, ui.expandedFolders, ui.expandedModules, ui.focusMode, data.loading, data.data, capped.view, flow])
 
   // Center selected node in architecture view
   useEffect(() => {
@@ -231,7 +239,7 @@ function GraphInner() {
       centeredSelection.current = null
       return
     }
-    const selected = capped.view.nodes.find((n) => n.id === selectedId || (n.kind === 'file' && n.members.includes(selectedId)))
+    const selected = capped.view.nodes.find((n) => n.id === selectedId || n.members.includes(selectedId))
     if (!selected) {
       centeredSelection.current = null
       return
@@ -241,7 +249,7 @@ function GraphInner() {
     const centerKey = `${selectedId}:${position.x}:${position.y}`
     if (centeredSelection.current === centerKey) return
     const timer = setTimeout(() => {
-      flow.setCenter(position.x + NODE_W / 2, position.y + NODE_H / 2, {
+      flow.setCenter(position.x + NODE_W / 2, position.y + nodeHeightFor(selected) / 2, {
         zoom: Math.min(Math.max(flow.getZoom(), 0.72), 1.3),
         duration: 220,
       })
@@ -249,6 +257,43 @@ function GraphInner() {
     }, 100)
     return () => clearTimeout(timer)
   }, [ui.mode, ui.selected, capped.view, positions, flow])
+
+  const repositoryMetrics = useMemo(() => {
+    const directories = new Map<string, { loc: number; size: number }>()
+    const modules = new Set<string>()
+    let loc = 0
+    let size = 0
+    for (const node of filteredRawNodes) {
+      loc += node.loc
+      size += node.size
+      modules.add(moduleClusterKey(node.module, node.folder))
+      const parts = node.folder.split('/').filter(Boolean)
+      for (let index = 1; index <= parts.length; index++) {
+        const path = parts.slice(0, index).join('/')
+        const value = directories.get(path) ?? { loc: 0, size: 0 }
+        value.loc += node.loc
+        value.size += node.size
+        directories.set(path, value)
+      }
+    }
+    const metricTotal = ui.treemapMetric === 'size' ? size : loc
+    const largest = [...directories.entries()].sort((a, b) =>
+      (ui.treemapMetric === 'size' ? b[1].size - a[1].size : b[1].loc - a[1].loc),
+    )[0]
+    return {
+      files: filteredRawNodes.length,
+      loc,
+      modules: modules.size,
+      directories: directories.size,
+      largestDirectory: largest?.[0] ?? '—',
+      largestShare: largest && metricTotal > 0
+        ? Math.round(((ui.treemapMetric === 'size' ? largest[1].size : largest[1].loc) / metricTotal) * 100)
+        : 0,
+      largestValue: largest
+        ? ui.treemapMetric === 'size' ? largest[1].size : largest[1].loc
+        : 0,
+    }
+  }, [filteredRawNodes, ui.treemapMetric])
 
   if (data.loading) return <GraphSkeleton />
   if (data.error) return <ErrorState message={data.error} onRetry={data.reload} />
@@ -290,14 +335,16 @@ function GraphInner() {
 
   const handleGroupOrFileDoubleClick = (nodeId: string) => {
     if (nodeId.startsWith('group:')) {
-      const folder = nodeId.slice(6)
       const group = capped.view?.nodes.find((node) => node.id === nodeId)
       if (!group) return
-      if (ui.granularity === 'folders' && group.groupType === 'folder') {
-        ui.toggleExpandedFolder(folder)
+      if (group.groupType === 'module') {
+        ui.toggleExpandedModule(group.path)
+        if (group.members[0]) ui.set({ selected: group.members[0], focusMode: false })
+      } else if (group.groupType === 'folder' && ui.granularity === 'folders') {
+        ui.toggleExpandedFolder(group.path)
         if (group.members[0]) ui.set({ selected: group.members[0] })
-      } else if (ui.granularity === 'files') {
-        ui.toggleCollapse(folder)
+      } else if (group.groupType === 'folder' && ui.granularity === 'files') {
+        ui.toggleCollapse(group.path)
         if (group.members[0]) ui.set({ selected: group.members[0] })
       }
       return
@@ -313,7 +360,20 @@ function GraphInner() {
           <SegmentedControl
             ariaLabel="Visualization mode"
             value={ui.mode}
-            onChange={(mode) => ui.set({ mode })}
+            onChange={(mode) => {
+              if (mode === 'architecture') {
+                ui.set({ mode, granularity: 'modules', expandedModules: [], selected: null, focusMode: false })
+              } else if (mode === 'network') {
+                ui.set({
+                  mode,
+                  granularity: defaultGranularityForNodeCount(data.data?.nodes.length ?? 0),
+                  expandedModules: [],
+                  focusMode: false,
+                })
+              } else {
+                ui.set({ mode, focusMode: false })
+              }
+            }}
             options={MODE_OPTIONS}
           />
 
@@ -377,8 +437,8 @@ function GraphInner() {
                 }}
               >
                 <option value="LR">Left → Right</option>
-                <option value="TB">Top → Bottom</option>
-                <option value="GRID">Balanced Grid</option>
+                  <option value="TB">Top → Bottom</option>
+                  <option value="GRID">Balanced Grid</option>
               </select>
               {ui.granularity === 'folders' && (
                 <label className="flex items-center gap-1.5 text-muted">
@@ -392,6 +452,28 @@ function GraphInner() {
                 <div className="hidden items-center gap-1 xl:flex">
                   <button type="button" className="btn h-8 px-2 text-xs" onClick={() => ui.set({ collapsed: folders })}>Collapse</button>
                   <button type="button" className="btn h-8 px-2 text-xs" onClick={() => ui.set({ collapsed: [] })}>Expand</button>
+                </div>
+              )}
+              {ui.granularity === 'modules' && (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    className="btn h-8 px-2 text-xs"
+                    onClick={() => ui.set({ expandedModules: [] })}
+                    disabled={ui.expandedModules.length === 0}
+                  >
+                    Collapse all
+                  </button>
+                  <button
+                    type="button"
+                    className="btn h-8 px-2 text-xs"
+                    onClick={() => ui.set({
+                      expandedModules: [...new Set(filteredRawNodes.map((node) => moduleClusterKey(node.module, node.folder)))],
+                    })}
+                    disabled={ui.expandedModules.length >= new Set(filteredRawNodes.map((node) => moduleClusterKey(node.module, node.folder))).size}
+                  >
+                    Expand all
+                  </button>
                 </div>
               )}
             </>
@@ -414,6 +496,7 @@ function GraphInner() {
                 value={ui.treemapColorBy}
                 onChange={(e) => ui.set({ treemapColorBy: e.target.value as TreemapColorBy })}
               >
+                <option value="monochrome">Color: Monochrome</option>
                 <option value="language">Color: Language</option>
                 <option value="complexity">Color: Complexity</option>
               </select>
@@ -537,6 +620,11 @@ function GraphInner() {
             </label>
           )}
 
+          {ui.mode === 'architecture' && (
+            <span className="hidden text-[10px] text-muted xl:inline">
+              Static imports only · arrows point to imported modules, not runtime flow
+            </span>
+          )}
           <div className="ml-auto flex items-center gap-3 text-muted">
             {ui.mode === 'treemap' && ui.treemapColorBy === 'complexity' ? (
               <span className="flex items-center gap-2">
@@ -583,7 +671,7 @@ function GraphInner() {
                 colorBy={ui.treemapColorBy}
                 path={ui.treemapPath}
                 selectedId={ui.selected}
-                onPathChange={(p) => ui.set({ treemapPath: p })}
+                onPathChange={(p) => ui.set({ treemapPath: p, selected: null })}
                 onSelectFile={(fid) => ui.set({ selected: fid })}
               />
             )
@@ -625,7 +713,7 @@ function GraphInner() {
             </ReactFlow>
           )}
 
-          {selectedNode && !inspectorCollapsed && (
+          {selectedNode && ui.mode !== 'treemap' && !inspectorCollapsed && (
             <div
               className="absolute inset-y-3 right-3 z-20"
               style={{ width: 'min(336px, calc(100% - 1.5rem))' }}
@@ -652,6 +740,48 @@ function GraphInner() {
             { label: 'Cycles', value: formatNumber(overview.analytics.graph.circular_dependency_groups), detail: 'Circular dependencies', icon: RotateCcw },
             { label: 'Complexity', value: overview.analytics.complexity.average == null ? '—' : overview.analytics.complexity.average.toFixed(2), detail: 'Average complexity', icon: Activity },
           ].map(({ label, value, detail, icon: Icon }) => (
+            <div key={label} className="flex min-w-0 items-center gap-2.5 border-r border-line px-2 last:border-r-0">
+              <Icon className="h-5 w-5 shrink-0 text-muted" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="truncate text-[11px] font-semibold tabular-nums text-fg">
+                  <span>{value}</span><span className="ml-1.5 font-normal uppercase tracking-wide text-muted">{label}</span>
+                </p>
+                <p className="truncate text-[10px] text-muted">{detail}</p>
+              </div>
+            </div>
+          ))}
+          <Link
+            to={{ pathname: `/analysis/${id}`, hash: '#architecture-insights' }}
+            className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-md border border-line bg-raised px-3 py-2 text-[11px] font-medium text-fg transition-colors hover:border-fg/25 hover:bg-raised/80 sm:col-span-4 lg:col-span-1"
+          >
+            View insights <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+        </section>
+      )}
+      {ui.mode !== 'network' && (
+        <section
+          className="grid shrink-0 grid-cols-2 items-center gap-y-2 border-t border-line bg-panel/70 px-3 py-2 sm:grid-cols-4 sm:px-5 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
+          aria-label={ui.mode === 'architecture' ? 'Architecture repository statistics' : 'Treemap repository statistics'}
+        >
+          {(ui.mode === 'architecture'
+            ? [
+              { label: 'Modules', value: formatNumber(repositoryMetrics.modules), detail: 'Detected repository modules', icon: GitFork },
+              { label: 'Relationships', value: formatNumber(capped.view?.edges.length ?? 0), detail: 'Visible static import links', icon: Share2 },
+              { label: 'Files', value: formatNumber(repositoryMetrics.files), detail: 'Files included in view', icon: FileCode2 },
+              { label: 'LOC', value: formatNumber(repositoryMetrics.loc), detail: 'Analyzed lines of code', icon: Layers },
+            ]
+            : [
+              { label: 'Files', value: formatNumber(repositoryMetrics.files), detail: 'Included in view', icon: FileCode2 },
+              { label: 'LOC', value: formatNumber(repositoryMetrics.loc), detail: 'Analyzed lines of code', icon: Layers },
+              { label: 'Directories', value: formatNumber(repositoryMetrics.directories), detail: 'Nested repository folders', icon: FolderTree },
+              {
+                label: 'Largest directory',
+                value: `${repositoryMetrics.largestShare}%`,
+                detail: `${repositoryMetrics.largestDirectory} · ${ui.treemapMetric === 'size' ? formatBytes(repositoryMetrics.largestValue) : `${formatNumber(repositoryMetrics.largestValue)} LOC`}`,
+                icon: Activity,
+              },
+            ]
+          ).map(({ label, value, detail, icon: Icon }) => (
             <div key={label} className="flex min-w-0 items-center gap-2.5 border-r border-line px-2 last:border-r-0">
               <Icon className="h-5 w-5 shrink-0 text-muted" aria-hidden="true" />
               <div className="min-w-0">

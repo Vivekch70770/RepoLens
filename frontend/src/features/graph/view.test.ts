@@ -16,7 +16,7 @@ const data: GraphData = {
   ],
   truncated: false, total_nodes: 4,
 }
-const opts = (o: Partial<ViewOptions> = {}): ViewOptions => ({ granularity: 'files', depth: 1, collapsed: [], expandedFolders: [], showInferred: true, hiddenLanguages: [], hideTests: false, query: '', ...o })
+const opts = (o: Partial<ViewOptions> = {}): ViewOptions => ({ granularity: 'files', depth: 1, collapsed: [], expandedFolders: [], expandedModules: [], showInferred: true, hiddenLanguages: [], hideTests: false, query: '', ...o })
 
 describe('buildView', () => {
   it('keeps typical graphs at file granularity and groups very large graphs', () => {
@@ -46,6 +46,22 @@ describe('buildView', () => {
     expect(v.nodes.find((n) => n.id === 'group:a')).toMatchObject({ files: 2, loc: 20 })
     expect(v.edges.find((e) => e.id === 'group:a->group:b')?.weight).toBe(2)
     expect(v.edges.some((e) => e.source === e.target)).toBe(false)
+  })
+  it('defaults architecture to module groups and expands selected modules to their files', () => {
+    const grouped = buildView(data, opts({ granularity: 'modules' }))
+    expect(grouped.nodes.map((item) => item.id).sort()).toEqual(['group:a', 'group:b', 'group:tests'])
+    expect(grouped.nodes.find((item) => item.id === 'group:a')).toMatchObject({
+      groupType: 'module',
+      files: 2,
+      loc: 20,
+      members: ['a/x.py', 'a/y.py'],
+    })
+
+    const expanded = buildView(data, opts({ granularity: 'modules', expandedModules: ['a'] }))
+    expect(expanded.nodes.map((item) => item.id)).toContain('a/x.py')
+    expect(expanded.nodes.map((item) => item.id)).toContain('a/y.py')
+    expect(expanded.nodes.map((item) => item.id)).toContain('group:b')
+    expect(expanded.nodes.map((item) => item.id)).not.toContain('group:a')
   })
   it('retains both dependency kinds when parallel evidence is aggregated', () => {
     const mixed = {
