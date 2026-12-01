@@ -21,7 +21,7 @@ export async function exportGraphImage(nodes: Node[], format: 'png' | 'svg', fil
   const width = 2048, height = 1280
   const bounds = getNodesBounds(nodes)
   const vp = getViewportForBounds(bounds, width, height, 0.05, 2, 0.1)
-  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().split(' ').join(', ')
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().split(/\s+/).join(', ')
   const options = {
     backgroundColor: `rgb(${bg})`, width, height,
     style: { width: `${width}px`, height: `${height}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },

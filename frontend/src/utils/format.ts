@@ -29,8 +29,26 @@ export function basename(path: string): string {
 }
 
 export const LANGUAGE_COLORS: Record<string, string> = {
-  Python: '#3776ab', JavaScript: '#e0b400', TypeScript: '#3b82f6', Java: '#e76f00', Go: '#00add8', Rust: '#c2410c',
-  C: '#64748b', 'C++': '#be185d', HTML: '#e34c26', CSS: '#7c3aed', SCSS: '#c6538c', JSON: '#94a3b8', Markdown: '#64748b',
-  YAML: '#cb171e', Shell: '#4eaa25', Vue: '#41b883', Svelte: '#ff3e00', 'C#': '#7c4dff', Kotlin: '#a97bff', PHP: '#777bb4',
+  Python: '#38bdf8', JavaScript: '#facc15', TypeScript: '#818cf8', Java: '#fb923c', Go: '#2dd4bf', Rust: '#f97316',
+  C: '#94a3b8', 'C++': '#f472b6', HTML: '#f87171', CSS: '#a78bfa', SCSS: '#e879f9', JSON: '#a1a1aa', Markdown: '#71717a',
+  YAML: '#fb7185', Shell: '#34d399', Vue: '#34d399', Svelte: '#fb923c', 'C#': '#a78bfa', Kotlin: '#c084fc', PHP: '#818cf8',
 }
 export const languageColor = (lang: string | null | undefined): string => (lang && LANGUAGE_COLORS[lang]) || '#6b7280'
+
+const MODULE_PALETTE = [
+  '#818cf8', '#2dd4bf', '#a78bfa', '#34d399', '#fbbf24', '#38bdf8', '#f472b6', '#fb923c', '#c084fc', '#4ade80',
+]
+
+export function moduleColor(key: string | null | undefined): string {
+  if (!key) return '#71717a'
+  let hash = 0
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) | 0
+  return MODULE_PALETTE[Math.abs(hash) % MODULE_PALETTE.length]
+}
+
+export function complexityColor(cc: number): string {
+  if (cc <= 5) return '#34d399'
+  if (cc <= 10) return '#2dd4bf'
+  if (cc <= 20) return '#fbbf24'
+  return '#f87171'
+}

@@ -30,3 +30,5 @@ repolens.zip
 
 # Local backups
 *.bak
+
+/design-reference/

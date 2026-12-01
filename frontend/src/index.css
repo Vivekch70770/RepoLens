@@ -3,49 +3,123 @@
 @tailwind utilities;
 
 :root, [data-theme='dark'] {
-  --bg: 11 15 25; --panel: 17 24 39; --raised: 26 35 53; --line: 40 52 74;
-  --fg: 226 232 240; --muted: 140 153 175; --accent: 96 165 250; --teal: 45 212 191;
-  --ok: 52 211 153; --warn: 251 191 36; --bad: 248 113 113;
+  --bg: 9 9 11;
+  --panel: 16 16 20;
+  --raised: 24 24 29;
+  --line: 38 38 45;
+  --fg: 244 244 246;
+  --muted: 142 142 153;
+  --accent: 129 140 248;
+  --violet: 167 139 250;
+  --teal: 45 212 191;
+  --ok: 52 211 153;
+  --warn: 251 191 36;
+  --bad: 248 113 113;
   color-scheme: dark;
 }
+
 [data-theme='light'] {
-  --bg: 246 248 251; --panel: 255 255 255; --raised: 238 242 247; --line: 214 221 232;
-  --fg: 17 24 39; --muted: 94 107 128; --accent: 37 99 235; --teal: 13 148 136;
-  --ok: 5 150 105; --warn: 180 83 9; --bad: 220 38 38;
+  --bg: 250 250 251;
+  --panel: 255 255 255;
+  --raised: 243 244 246;
+  --line: 228 228 233;
+  --fg: 17 17 20;
+  --muted: 100 100 112;
+  --accent: 79 70 229;
+  --violet: 124 58 237;
+  --teal: 13 148 136;
+  --ok: 5 150 105;
+  --warn: 180 83 9;
+  --bad: 220 38 38;
   color-scheme: light;
 }
 
 html, body, #root { height: 100%; }
-body { @apply bg-bg font-sans text-fg antialiased; font-size: 14px; }
+body {
+  @apply bg-bg font-sans text-fg antialiased;
+  font-size: 14px;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
 * { scrollbar-width: thin; scrollbar-color: rgb(var(--line)) transparent; }
-:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 1px; border-radius: 4px; }
-::selection { background: rgb(var(--accent) / 0.3); }
+:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; border-radius: 6px; }
+::selection { background: rgb(var(--accent) / 0.25); }
 
 @layer components {
-.card { @apply rounded-lg border border-line bg-panel; }
-.btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-line bg-raised px-3 py-1.5 text-[13px] font-medium text-fg transition-colors hover:border-accent/60 disabled:cursor-not-allowed disabled:opacity-50; }
-.btn-primary { @apply border-accent bg-accent text-white hover:bg-accent/90 hover:border-accent; }
-.btn-ghost { @apply border-transparent bg-transparent hover:bg-raised; }
-.input { @apply w-full rounded-md border border-line bg-bg px-3 py-2 text-[13px] text-fg placeholder:text-muted/70 focus:border-accent focus:outline-none; }
-.label { @apply mb-1 block text-xs font-medium text-muted; }
-.th { @apply px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-muted; }
-.td { @apply px-3 py-2 align-top; }
+  .card {
+    @apply rounded-lg border border-line bg-panel;
+  }
+  .surface-group {
+    @apply overflow-hidden rounded-lg border border-line bg-panel;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-line bg-raised px-3 py-1.5 text-[13px] font-medium text-fg transition-all duration-150 hover:border-fg/20 hover:bg-raised/80 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .btn-primary {
+    @apply border-accent bg-accent text-white hover:border-accent/90 hover:bg-accent/90 dark:text-zinc-950;
+  }
+  .btn-monochrome {
+    @apply border-zinc-100 bg-zinc-100 text-zinc-950 hover:border-zinc-200 hover:bg-zinc-200;
+  }
+  [data-theme='light'] .btn-monochrome {
+    @apply border-zinc-300 bg-white text-zinc-950 hover:border-zinc-400 hover:bg-zinc-100;
+  }
+  .btn-ghost {
+    @apply border-transparent bg-transparent text-muted hover:bg-raised hover:text-fg;
+  }
+  .input {
+    @apply w-full rounded-md border border-line bg-bg px-3 py-2 text-[13px] text-fg transition-colors duration-150 placeholder:text-muted/65 focus:border-accent focus:outline-none;
+  }
+  .label {
+    @apply mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-muted;
+  }
+  .th {
+    @apply px-3.5 py-2.5 text-left text-[11px] font-medium uppercase tracking-wider text-muted;
+  }
+  .td {
+    @apply px-3.5 py-2.5 align-middle;
+  }
+  .kbd {
+    @apply inline-flex h-5 min-w-[20px] items-center justify-center rounded border border-line bg-raised px-1.5 font-mono text-[10px] font-medium text-muted;
+  }
+  .bg-grid-subtle {
+    background-image: radial-gradient(rgb(var(--line) / 0.85) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
 }
 
 /* syntax highlighting (highlight.js tokens mapped to theme variables) */
 .hljs-comment, .hljs-quote { color: rgb(var(--muted)); font-style: italic; }
-.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-built_in, .hljs-type { color: rgb(var(--accent)); }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-built_in, .hljs-type { color: rgb(var(--violet)); }
 .hljs-string, .hljs-regexp, .hljs-addition { color: rgb(var(--teal)); }
 .hljs-number, .hljs-attr, .hljs-attribute, .hljs-symbol, .hljs-bullet { color: rgb(var(--warn)); }
-.hljs-title, .hljs-section, .hljs-function .hljs-title { color: rgb(var(--ok)); }
+.hljs-title, .hljs-section, .hljs-function .hljs-title { color: rgb(var(--accent)); }
 .hljs-deletion { color: rgb(var(--bad)); }
 .hljs-meta, .hljs-variable, .hljs-template-variable { color: rgb(var(--muted)); }
 
 /* React Flow theming */
 .react-flow { --xy-background-color: transparent; }
-.react-flow__controls { box-shadow: none; border: 1px solid rgb(var(--line)); border-radius: 8px; overflow: hidden; }
-.react-flow__controls-button { background: rgb(var(--panel)); border-bottom: 1px solid rgb(var(--line)); fill: rgb(var(--fg)); }
-.react-flow__controls-button:hover { background: rgb(var(--raised)); }
-.react-flow__minimap { background: rgb(var(--panel)); border: 1px solid rgb(var(--line)); border-radius: 8px; }
-.react-flow__attribution { display: none; }
+.react-flow__controls {
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+  border: 1px solid rgb(var(--line));
+  border-radius: 8px;
+  overflow: hidden;
+}
+.react-flow__controls-button {
+  background: rgb(var(--panel));
+  border-bottom: 1px solid rgb(var(--line));
+  fill: rgb(var(--muted));
+  transition: background-color 150ms ease, fill 150ms ease;
+}
+.react-flow__controls-button:hover {
+  background: rgb(var(--raised));
+  fill: rgb(var(--fg));
+}
+.react-flow__minimap {
+  background: rgb(var(--panel));
+  border: 1px solid rgb(var(--line));
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+}
+.react-flow__edge-path { transition: opacity 150ms ease, stroke-width 150ms ease; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }

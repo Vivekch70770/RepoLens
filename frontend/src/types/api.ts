@@ -91,6 +91,7 @@ export interface CompareSide {
   id: string; name: string; files: number; directories: number; lines_of_code: number; comment_lines: number; functions: number; classes: number
   avg_complexity: number | null; max_complexity: number | null; dependency_edges: number; circular_groups: number; external_packages: number
   has_readme: boolean; has_docs: boolean; has_license: boolean; test_files: number; test_ratio: number | null; health_score: number | null
+  languages: Record<string, number>
 }
 export interface AppConfig {
   version: string; max_upload_mb: number; max_repo_mb: number; max_files: number; max_graph_nodes: number; analysis_timeout_sec: number; server_token_configured: boolean
