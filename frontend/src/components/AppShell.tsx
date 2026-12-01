@@ -81,32 +81,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (isLanding) {
     return (
-      <div className="flex min-h-full flex-col bg-bg">
+      <div className="landing-shell">
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-accent focus:px-3 focus:py-1 focus:text-white">Skip to content</a>
-        <header className="sticky top-0 z-40 border-b border-line bg-bg/95">
-          <div className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4 sm:px-6">
-            <Link to="/" aria-label="RepoLens home"><Logo size={26} /></Link>
-            <nav className="ml-4 hidden items-center gap-1 sm:flex" aria-label="Main">
-              {workspaceNav.map(({ to, label }) => (
-                <NavLink key={to} to={to} className={({ isActive }) => `btn btn-ghost px-2.5 py-1.5 text-[13px] ${isActive ? 'bg-raised text-fg' : 'text-muted'}`}>
-                  {label}
-                </NavLink>
-              ))}
-            </nav>
-            <div className="ml-auto flex items-center gap-2">
-              <button
-                className="btn btn-ghost px-2"
-                onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-                title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-              >
-                {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-              </button>
-              <Link to="/history" className="btn hidden sm:inline-flex">Analyses</Link>
-            </div>
-          </div>
-        </header>
-        <main id="main" className="flex-1">{children}</main>
+        <main id="main">{children}</main>
         <Toaster />
       </div>
     )
