@@ -8,12 +8,15 @@ export default {
     extend: {
       colors: {
         bg: rgb('bg'), panel: rgb('panel'), raised: rgb('raised'), line: rgb('line'),
-        fg: rgb('fg'), muted: rgb('muted'), accent: rgb('accent'), teal: rgb('teal'),
+        fg: rgb('fg'), muted: rgb('muted'), accent: rgb('accent'), violet: rgb('violet'), teal: rgb('teal'),
         ok: rgb('ok'), warn: rgb('warn'), bad: rgb('bad'),
       },
       fontFamily: {
-        sans: ['"Inter Variable"', 'system-ui', 'Segoe UI', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'ui-monospace', 'Consolas', 'monospace'],
+        sans: ['"Inter Variable"', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Consolas', 'monospace'],
+      },
+      transitionTimingFunction: {
+        snappy: 'cubic-bezier(0.16, 1, 0.3, 1)',
       },
     },
   },

@@ -6,6 +6,9 @@ export type Theme = 'dark' | 'light'
 interface UiState {
   theme: Theme
   setTheme: (t: Theme) => void
+  sidebarCollapsed: boolean
+  setSidebarCollapsed: (v: boolean) => void
+  toggleSidebar: () => void
   showInferredByDefault: boolean
   setShowInferredByDefault: (v: boolean) => void
   /** GitHub token: kept in memory only unless "remember for this session" is enabled (sessionStorage). Never sent to localStorage. */
@@ -24,6 +27,9 @@ export const useUi = create<UiState>()(
     (set, get) => ({
       theme: 'dark',
       setTheme: (theme) => { document.documentElement.dataset.theme = theme; set({ theme }) },
+      sidebarCollapsed: false,
+      setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+      toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
       showInferredByDefault: true,
       setShowInferredByDefault: (showInferredByDefault) => set({ showInferredByDefault }),
       token: readSession(),
@@ -31,7 +37,7 @@ export const useUi = create<UiState>()(
       rememberToken: readSession() !== '',
       setRememberToken: (rememberToken) => { writeSession(rememberToken ? get().token || null : null); set({ rememberToken }) },
     }),
-    { name: 'repolens-ui', partialize: (s) => ({ theme: s.theme, showInferredByDefault: s.showInferredByDefault }) },
+    { name: 'repolens-ui', partialize: (s) => ({ theme: s.theme, sidebarCollapsed: s.sidebarCollapsed, showInferredByDefault: s.showInferredByDefault }) },
   ),
 )
 

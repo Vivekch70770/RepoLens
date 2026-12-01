@@ -19,9 +19,28 @@ export interface ViewNode {
   out_degree: number
   members: string[]
   path: string
+  folder?: string
+  module?: string | null
+  max_complexity?: number
+  size?: number
+  is_test?: boolean
+  languageCounts?: Record<string, number>
 }
-export interface ViewEdge { id: string; source: string; target: string; kind: 'verified' | 'inferred'; kinds: ('verified' | 'inferred')[]; weight: number; cyclic: boolean }
-export interface View { nodes: ViewNode[]; edges: ViewEdge[] }
+
+export interface ViewEdge {
+  id: string
+  source: string
+  target: string
+  kind: 'verified' | 'inferred'
+  kinds: ('verified' | 'inferred')[]
+  weight: number
+  cyclic: boolean
+}
+
+export interface View {
+  nodes: ViewNode[]
+  edges: ViewEdge[]
+}
 
 export interface ViewOptions {
   granularity: Granularity
@@ -34,7 +53,8 @@ export interface ViewOptions {
   query: string
 }
 
-const folderAtDepth = (folder: string, depth: number) => folder.split('/').filter(Boolean).slice(0, depth).join('/') || '(root)'
+const folderAtDepth = (folder: string, depth: number) =>
+  folder.split('/').filter(Boolean).slice(0, depth).join('/') || '(root)'
 
 function groupKey(n: GraphNode, o: ViewOptions): { key: string; type?: 'folder' | 'module' } | null {
   if (o.granularity === 'folders') {
@@ -52,28 +72,77 @@ function groupKey(n: GraphNode, o: ViewOptions): { key: string; type?: 'folder' 
 export function buildView(data: GraphData, o: ViewOptions): View {
   const hidden = new Set(o.hiddenLanguages)
   const q = o.query.trim().toLowerCase()
-  const nodes = data.nodes.filter((n) => !(o.hideTests && n.is_test) && !(n.language && hidden.has(n.language)) && (!q || n.id.toLowerCase().includes(q)))
+  const nodes = data.nodes.filter(
+    (n) => !(o.hideTests && n.is_test) && !(n.language && hidden.has(n.language)) && (!q || n.id.toLowerCase().includes(q)),
+  )
   const keep = new Map<string, string>() // original id -> view id
   const out = new Map<string, ViewNode>()
+
   for (const n of nodes) {
     const g = groupKey(n, o)
     if (g) {
       keep.set(n.id, `group:${g.key}`)
       const cur = out.get(`group:${g.key}`) ?? {
-        id: `group:${g.key}`, label: g.key.split('/').pop() || g.key, kind: 'group' as const, groupType: g.type, language: null,
-        files: 0, loc: 0, in_degree: 0, out_degree: 0, members: [], path: g.key,
+        id: `group:${g.key}`,
+        label: g.key.split('/').pop() || g.key,
+        kind: 'group' as const,
+        groupType: g.type,
+        language: null,
+        files: 0,
+        loc: 0,
+        in_degree: 0,
+        out_degree: 0,
+        members: [],
+        path: g.key,
+        folder: g.key,
+        module: n.module,
+        max_complexity: 0,
+        size: 0,
+        languageCounts: {},
       }
-      cur.files += 1; cur.loc += n.loc; cur.members.push(n.id)
+      cur.files += 1
+      cur.loc += n.loc
+      cur.size = (cur.size ?? 0) + n.size
+      cur.max_complexity = Math.max(cur.max_complexity ?? 0, n.max_complexity)
+      cur.members.push(n.id)
+      const lang = n.language ?? 'Other'
+      if (cur.languageCounts) cur.languageCounts[lang] = (cur.languageCounts[lang] ?? 0) + Math.max(1, n.loc)
       out.set(cur.id, cur)
     } else {
       keep.set(n.id, n.id)
-      out.set(n.id, { id: n.id, label: n.label, kind: 'file', language: n.language, files: 1, loc: n.loc, in_degree: n.in_degree, out_degree: n.out_degree, members: [n.id], path: n.id })
+      out.set(n.id, {
+        id: n.id,
+        label: n.label,
+        kind: 'file',
+        language: n.language,
+        files: 1,
+        loc: n.loc,
+        in_degree: n.in_degree,
+        out_degree: n.out_degree,
+        members: [n.id],
+        path: n.id,
+        folder: n.folder,
+        module: n.module,
+        max_complexity: n.max_complexity,
+        size: n.size,
+        is_test: n.is_test,
+      })
     }
   }
+
+  // Assign dominant language to group nodes for coloring
+  for (const v of out.values()) {
+    if (v.kind === 'group' && v.languageCounts) {
+      const top = Object.entries(v.languageCounts).sort((a, b) => b[1] - a[1])[0]
+      if (top && top[0] !== 'Other') v.language = top[0]
+    }
+  }
+
   const agg = new Map<string, ViewEdge>()
   for (const e of data.edges as GraphEdge[]) {
     if (!o.showInferred && e.kind === 'inferred') continue
-    const s = keep.get(e.source), t = keep.get(e.target)
+    const s = keep.get(e.source)
+    const t = keep.get(e.target)
     if (!s || !t || s === t) continue
     const id = `${s}->${t}`
     const cur = agg.get(id)
@@ -81,11 +150,15 @@ export function buildView(data: GraphData, o: ViewOptions): View {
       cur.weight += e.weight
       if (e.kind === 'verified') cur.kind = 'verified'
       if (!cur.kinds.includes(e.kind)) cur.kinds.push(e.kind)
-    } else agg.set(id, { id, source: s, target: t, kind: e.kind, kinds: [e.kind], weight: e.weight, cyclic: false })
+    } else {
+      agg.set(id, { id, source: s, target: t, kind: e.kind, kinds: [e.kind], weight: e.weight, cyclic: false })
+    }
   }
+
   const edges = [...agg.values()]
   for (const e of edges) {
-    const a = out.get(e.source), b = out.get(e.target)
+    const a = out.get(e.source)
+    const b = out.get(e.target)
     if (a) a.out_degree += 1
     if (b) b.in_degree += 1
   }
@@ -95,10 +168,17 @@ export function buildView(data: GraphData, o: ViewOptions): View {
 }
 
 export function connectedTo(view: View, id: string | null): { nodes: Set<string>; edges: Set<string> } {
-  const nodes = new Set<string>(), edges = new Set<string>()
+  const nodes = new Set<string>()
+  const edges = new Set<string>()
   if (!id) return { nodes, edges }
   nodes.add(id)
-  for (const e of view.edges) if (e.source === id || e.target === id) { edges.add(e.id); nodes.add(e.source); nodes.add(e.target) }
+  for (const e of view.edges) {
+    if (e.source === id || e.target === id) {
+      edges.add(e.id)
+      nodes.add(e.source)
+      nodes.add(e.target)
+    }
+  }
   return { nodes, edges }
 }
 
