@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GraphData, GraphNode } from '../../types/api'
-import { buildView, connectedTo, foldersOf, type ViewOptions } from './view'
+import { buildView, connectedTo, defaultGranularityForNodeCount, focusView, foldersOf, type ViewOptions } from './view'
 
 const node = (id: string, extra: Partial<GraphNode> = {}): GraphNode => ({
   id, label: id.split('/').pop()!, folder: id.split('/').slice(0, -1).join('/'), language: 'Python', loc: 10, size: 100, functions: 1, classes: 0,
@@ -16,9 +16,14 @@ const data: GraphData = {
   ],
   truncated: false, total_nodes: 4,
 }
-const opts = (o: Partial<ViewOptions> = {}): ViewOptions => ({ granularity: 'files', depth: 1, collapsed: [], showInferred: true, hiddenLanguages: [], hideTests: false, query: '', ...o })
+const opts = (o: Partial<ViewOptions> = {}): ViewOptions => ({ granularity: 'files', depth: 1, collapsed: [], expandedFolders: [], showInferred: true, hiddenLanguages: [], hideTests: false, query: '', ...o })
 
 describe('buildView', () => {
+  it('defaults medium and large graphs to folder granularity', () => {
+    expect(defaultGranularityForNodeCount(80)).toBe('folders')
+    expect(defaultGranularityForNodeCount(50)).toBe('files')
+  })
+
   it('keeps file nodes and flags mutual edges as cyclic', () => {
     const v = buildView(data, opts())
     expect(v.nodes).toHaveLength(4)
@@ -41,11 +46,32 @@ describe('buildView', () => {
     expect(v.edges.find((e) => e.id === 'group:a->group:b')?.weight).toBe(2)
     expect(v.edges.some((e) => e.source === e.target)).toBe(false)
   })
+  it('retains both dependency kinds when parallel evidence is aggregated', () => {
+    const mixed = {
+      ...data,
+      edges: [...data.edges, { source: 'a/y.py', target: 'b/z.py', kind: 'inferred' as const, reason: 'naming', weight: 1 }],
+    }
+    const edge = buildView(mixed, opts()).edges.find((e) => e.id === 'a/y.py->b/z.py')
+    expect(edge?.kinds).toEqual(['verified', 'inferred'])
+    expect(edge?.kind).toBe('verified')
+  })
   it('collapses individual folders in file mode', () => {
     const v = buildView(data, opts({ collapsed: ['a'] }))
     expect(v.nodes.map((n) => n.id)).toContain('group:a')
     expect(v.nodes.map((n) => n.id)).not.toContain('a/x.py')
     expect(v.edges.find((e) => e.source === 'group:a' && e.target === 'b/z.py')).toBeTruthy()
+  })
+  it('expands one folder while keeping other folders grouped', () => {
+    const v = buildView(data, opts({ granularity: 'folders', depth: 1, expandedFolders: ['a'] }))
+    expect(v.nodes.map((n) => n.id)).toContain('a/x.py')
+    expect(v.nodes.map((n) => n.id)).toContain('a/y.py')
+    expect(v.nodes.map((n) => n.id)).toContain('group:b')
+    expect(v.nodes.map((n) => n.id)).not.toContain('group:a')
+  })
+  it('focuses a file and its direct incoming and outgoing dependencies', () => {
+    const focused = focusView(buildView(data, opts()), 'a/y.py')
+    expect(focused.nodes.map((n) => n.id).sort()).toEqual(['a/x.py', 'a/y.py', 'b/z.py'])
+    expect(focused.edges.map((e) => e.id).sort()).toEqual(['a/x.py->a/y.py', 'a/y.py->b/z.py', 'b/z.py->a/y.py'])
   })
   it('finds connected nodes and folders', () => {
     const v = buildView(data, opts())

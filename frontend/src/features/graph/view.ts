@@ -1,6 +1,11 @@
 import type { GraphData, GraphEdge, GraphNode } from '../../types/api'
 
 export type Granularity = 'files' | 'folders' | 'modules'
+export const FOLDER_GROUP_THRESHOLD = 50
+
+export function defaultGranularityForNodeCount(nodeCount: number): Granularity {
+  return nodeCount > FOLDER_GROUP_THRESHOLD ? 'folders' : 'files'
+}
 
 export interface ViewNode {
   id: string
@@ -15,13 +20,14 @@ export interface ViewNode {
   members: string[]
   path: string
 }
-export interface ViewEdge { id: string; source: string; target: string; kind: 'verified' | 'inferred'; weight: number; cyclic: boolean }
+export interface ViewEdge { id: string; source: string; target: string; kind: 'verified' | 'inferred'; kinds: ('verified' | 'inferred')[]; weight: number; cyclic: boolean }
 export interface View { nodes: ViewNode[]; edges: ViewEdge[] }
 
 export interface ViewOptions {
   granularity: Granularity
   depth: number
   collapsed: string[]
+  expandedFolders: string[]
   showInferred: boolean
   hiddenLanguages: string[]
   hideTests: boolean
@@ -31,7 +37,10 @@ export interface ViewOptions {
 const folderAtDepth = (folder: string, depth: number) => folder.split('/').filter(Boolean).slice(0, depth).join('/') || '(root)'
 
 function groupKey(n: GraphNode, o: ViewOptions): { key: string; type?: 'folder' | 'module' } | null {
-  if (o.granularity === 'folders') return { key: folderAtDepth(n.folder, o.depth), type: 'folder' }
+  if (o.granularity === 'folders') {
+    const key = folderAtDepth(n.folder, o.depth)
+    return o.expandedFolders.includes(key) ? null : { key, type: 'folder' }
+  }
   if (o.granularity === 'modules') return { key: n.module || '(root)', type: 'module' }
   const collapsedAncestor = o.collapsed
     .filter((c) => n.id.startsWith(c + '/'))
@@ -71,7 +80,8 @@ export function buildView(data: GraphData, o: ViewOptions): View {
     if (cur) {
       cur.weight += e.weight
       if (e.kind === 'verified') cur.kind = 'verified'
-    } else agg.set(id, { id, source: s, target: t, kind: e.kind, weight: e.weight, cyclic: false })
+      if (!cur.kinds.includes(e.kind)) cur.kinds.push(e.kind)
+    } else agg.set(id, { id, source: s, target: t, kind: e.kind, kinds: [e.kind], weight: e.weight, cyclic: false })
   }
   const edges = [...agg.values()]
   for (const e of edges) {
@@ -90,6 +100,15 @@ export function connectedTo(view: View, id: string | null): { nodes: Set<string>
   nodes.add(id)
   for (const e of view.edges) if (e.source === id || e.target === id) { edges.add(e.id); nodes.add(e.source); nodes.add(e.target) }
   return { nodes, edges }
+}
+
+/** Keeps the selected node and its direct incoming/outgoing neighbors. */
+export function focusView(view: View, id: string): View {
+  const connected = connectedTo(view, id)
+  return {
+    nodes: view.nodes.filter((node) => connected.nodes.has(node.id)),
+    edges: view.edges.filter((edge) => connected.edges.has(edge.id)),
+  }
 }
 
 /** Distinct folders that contain at least one file node (for expand/collapse controls). */

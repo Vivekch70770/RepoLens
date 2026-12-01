@@ -1,13 +1,32 @@
 import dagre from '@dagrejs/dagre'
 import type { View } from './view'
 
-export const NODE_W = 190
-export const NODE_H = 46
+export const NODE_W = 270
+export const NODE_H = 76
+export type GraphLayout = 'LR' | 'TB' | 'GRID'
 
-/** Left-to-right layered layout. Returns top-left positions keyed by view node id. */
-export function layoutView(view: View, direction: 'LR' | 'TB' = 'LR'): Record<string, { x: number; y: number }> {
+/** Returns top-left positions keyed by view node id. */
+export function layoutView(view: View, direction: GraphLayout = 'GRID'): Record<string, { x: number; y: number }> {
+  if (direction === 'GRID') {
+    const columns = Math.ceil(Math.sqrt(view.nodes.length))
+    const ordered = [...view.nodes].sort((a, b) =>
+      (b.in_degree + b.out_degree) - (a.in_degree + a.out_degree) || a.label.localeCompare(b.label),
+    )
+    const positions: Record<string, { x: number; y: number }> = {}
+    ordered.forEach((node, index) => {
+      positions[node.id] = {
+        x: 24 + (index % columns) * (NODE_W + 64),
+        y: 24 + Math.floor(index / columns) * (NODE_H + 28),
+      }
+    })
+    return positions
+  }
+
   const g = new dagre.graphlib.Graph()
-  g.setGraph({ rankdir: direction, nodesep: 24, ranksep: 70, marginx: 20, marginy: 20 })
+  g.setGraph({
+    rankdir: direction, nodesep: 44, ranksep: 80, edgesep: 20, marginx: 24, marginy: 24,
+    ranker: 'network-simplex', acyclicer: 'greedy',
+  })
   g.setDefaultEdgeLabel(() => ({}))
   for (const n of view.nodes) g.setNode(n.id, { width: NODE_W, height: NODE_H })
   for (const e of view.edges) g.setEdge(e.source, e.target)

@@ -8,10 +8,19 @@ import { formatBytes, formatNumber } from '../../utils/format'
 import type { ViewNode } from './view'
 
 export function NodeSidebar({ analysisId, node, onClose }: { analysisId: string; node: ViewNode; onClose: () => void }) {
-  const { collapsed, toggleCollapse, granularity, set } = useGraphUi()
+  const { collapsed, expandedFolders, toggleCollapse, toggleExpandedFolder, granularity, depth, set } = useGraphUi()
   const isFile = node.kind === 'file'
+  const folderKey = node.path.split('/').slice(0, -1).slice(0, depth).join('/') || '(root)'
   const file = useAsync(() => (isFile ? api.file(analysisId, node.path) : Promise.resolve(null)), [analysisId, node.id])
   const info = file.data?.info
+  const selectDependency = (path: string) => {
+    if (granularity === 'folders') {
+      const folder = path.split('/').slice(0, -1).slice(0, depth).join('/') || '(root)'
+      set({ expandedFolders: expandedFolders.includes(folder) ? expandedFolders : [...expandedFolders, folder], selected: path })
+    } else {
+      set({ selected: path })
+    }
+  }
   return (
     <aside className="card flex h-full w-[340px] shrink-0 flex-col overflow-hidden" aria-label="Node details">
       <header className="flex items-start justify-between gap-2 border-b border-line p-3">
@@ -22,26 +31,39 @@ export function NodeSidebar({ analysisId, node, onClose }: { analysisId: string;
         {!isFile ? (
           <>
             <div className="grid grid-cols-3 gap-2"><Stat l="Files" v={node.files} /><Stat l="LOC" v={node.loc} /><Stat l="Links" v={node.in_degree + node.out_degree} /></div>
-            {granularity === 'files' && (
-              <button className="btn w-full" onClick={() => toggleCollapse(node.path)}><ChevronsUpDown className="h-4 w-4" /> Expand folder</button>
+            {node.groupType === 'folder' && (
+              <button className="btn w-full" onClick={() => granularity === 'folders' ? toggleExpandedFolder(node.path) : toggleCollapse(node.path)}>
+                <ChevronsUpDown className="h-4 w-4" /> {granularity === 'folders' && expandedFolders.includes(node.path) ? 'Collapse folder' : 'Expand folder'}
+              </button>
             )}
             <div><h4 className="label">Members ({node.members.length})</h4>
               <ul className="max-h-72 overflow-auto font-mono text-xs">{node.members.slice(0, 200).map((m) => (
-                <li key={m}><button className="w-full truncate rounded px-1 py-0.5 text-left hover:bg-raised" onClick={() => { set({ granularity: 'files', collapsed: collapsed.filter((c) => c !== node.path), selected: m }) }}>{m}</button></li>
+                <li key={m}><button className="w-full truncate rounded px-1 py-0.5 text-left hover:bg-raised" onClick={() => {
+                  if (granularity === 'folders' && node.groupType === 'folder') {
+                    set({ expandedFolders: expandedFolders.includes(node.path) ? expandedFolders : [...expandedFolders, node.path], selected: m })
+                  } else {
+                    set({ granularity: 'files', collapsed: collapsed.filter((c) => c !== node.path), selected: m })
+                  }
+                }}>{m}</button></li>
               ))}</ul></div>
           </>
         ) : file.loading ? <div className="flex justify-center py-8"><Spinner /></div> : file.error ? <p className="text-bad">{file.error}</p> : info && (
           <>
             <div className="flex flex-wrap gap-1.5">{info.language && <Badge tone="accent">{info.language}</Badge>}{info.is_test && <Badge>test</Badge>}{info.module && <Badge tone="teal" title="Detected module">{info.module}</Badge>}
               {info.parse_error && <Badge tone="warn" title={info.parse_error}>parse warning</Badge>}</div>
-            <div className="grid grid-cols-3 gap-2"><Stat l="LOC" v={info.loc} /><Stat l="Functions" v={info.functions.length} /><Stat l="Classes" v={info.classes.length} /></div>
-            <div className="grid grid-cols-3 gap-2"><Stat l="Comments" v={info.comment_lines} /><Stat l="Size" v={formatBytes(info.size)} /><Stat l="Max CC" v={info.max_complexity} /></div>
+            <div className="grid grid-cols-3 gap-2"><Stat l="Incoming" v={node.in_degree} /><Stat l="Outgoing" v={node.out_degree} /><Stat l="LOC" v={info.loc} /></div>
+            <div className="grid grid-cols-3 gap-2"><Stat l="Functions" v={info.functions.length} /><Stat l="Classes" v={info.classes.length} /><Stat l="Size" v={formatBytes(info.size)} /></div>
+            <div className="grid grid-cols-2 gap-2"><Stat l="Comments" v={info.comment_lines} /><Stat l="Max CC" v={info.max_complexity} /></div>
             <Link className="btn w-full" to={`../explorer?file=${encodeURIComponent(info.path)}`}>Open in explorer</Link>
-            {file.data?.info.path && (
+            {granularity === 'folders' ? (
+              <button className="btn w-full" onClick={() => toggleExpandedFolder(folderKey)}>
+                <ChevronsDownUp className="h-4 w-4" /> Collapse folder
+              </button>
+            ) : file.data?.info.path && (
               <button className="btn w-full" onClick={() => toggleCollapse(info.path.split('/').slice(0, -1).join('/'))} disabled={!info.path.includes('/')}><ChevronsDownUp className="h-4 w-4" /> Collapse parent folder</button>
             )}
-            <DepList title="Imports (outgoing)" items={info.out_deps} onPick={(p) => set({ selected: p })} />
-            <DepList title="Imported by (incoming)" items={info.in_deps} onPick={(p) => set({ selected: p })} />
+            <DepList title="Imports (outgoing)" items={info.out_deps} onPick={selectDependency} />
+            <DepList title="Imported by (incoming)" items={info.in_deps} onPick={selectDependency} />
             <div><h4 className="label">Imported modules ({info.imports.length})</h4>
               <ul className="max-h-40 overflow-auto font-mono text-xs">{info.imports.map((i, k) => (
                 <li key={k} className="flex items-center gap-1.5 py-0.5"><span className="truncate" title={i.raw}>{i.raw || '.'}</span>

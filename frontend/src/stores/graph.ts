@@ -9,20 +9,31 @@ interface GraphUiState {
   languages: string[] // hidden languages
   hideTests: boolean
   collapsed: string[]
+  expandedFolders: string[]
   selected: string | null
   highlightConnected: boolean
-  set: (p: Partial<Omit<GraphUiState, 'set' | 'toggleCollapse' | 'toggleLanguage'>>) => void
+  focusMode: boolean
+  layout: 'LR' | 'TB' | 'GRID'
+  set: (p: Partial<Omit<GraphUiState, 'set' | 'toggleCollapse' | 'toggleExpandedFolder' | 'toggleLanguage'>>) => void
   toggleCollapse: (folder: string) => void
+  toggleExpandedFolder: (folder: string) => void
   toggleLanguage: (lang: string) => void
   reset: () => void
 }
 
-const initial = { granularity: 'files' as Granularity, depth: 2, showInferred: true, query: '', languages: [] as string[], hideTests: false, collapsed: [] as string[], selected: null as string | null, highlightConnected: true }
+const initial = {
+  granularity: 'files' as Granularity, depth: 2, showInferred: true, query: '', languages: [] as string[],
+  hideTests: false, collapsed: [] as string[], expandedFolders: [] as string[], selected: null as string | null,
+  highlightConnected: true, focusMode: false, layout: 'GRID' as const,
+}
 
 export const useGraphUi = create<GraphUiState>((set) => ({
   ...initial,
   set: (p) => set(p),
   toggleCollapse: (folder) => set((s) => ({ collapsed: s.collapsed.includes(folder) ? s.collapsed.filter((f) => f !== folder) : [...s.collapsed, folder] })),
+  toggleExpandedFolder: (folder) => set((s) => ({
+    expandedFolders: s.expandedFolders.includes(folder) ? s.expandedFolders.filter((f) => f !== folder) : [...s.expandedFolders, folder],
+  })),
   toggleLanguage: (lang) => set((s) => ({ languages: s.languages.includes(lang) ? s.languages.filter((l) => l !== lang) : [...s.languages, lang] })),
   reset: () => set(initial),
 }))
