@@ -7,7 +7,12 @@ import { useGraphUi } from '../../stores/graph'
 import { formatBytes, formatNumber, languageColor } from '../../utils/format'
 import type { ViewNode } from './view'
 
-export function NodeSidebar({ analysisId, node, onClose }: { analysisId: string; node: ViewNode; onClose: () => void }) {
+export function NodeSidebar({ analysisId, node, onClose, floating = false }: {
+  analysisId: string
+  node: ViewNode
+  onClose: () => void
+  floating?: boolean
+}) {
   const { collapsed, expandedFolders, toggleCollapse, toggleExpandedFolder, granularity, depth, set } = useGraphUi()
   const isFile = node.kind === 'file'
   const folderKey = node.path.split('/').slice(0, -1).slice(0, depth).join('/') || '(root)'
@@ -24,7 +29,12 @@ export function NodeSidebar({ analysisId, node, onClose }: { analysisId: string;
   }
 
   return (
-    <aside className="card flex h-full w-[336px] shrink-0 flex-col overflow-hidden" aria-label="Node details">
+    <aside
+      className={`card flex h-full flex-col overflow-hidden ${
+        floating ? 'w-full bg-panel/95 shadow-2xl backdrop-blur-md' : 'w-[336px] shrink-0'
+      }`}
+      aria-label="Node details"
+    >
       <header className="flex items-start justify-between gap-2 border-b border-line px-3.5 py-3">
         <div className="flex min-w-0 items-start gap-2.5">
           <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line bg-raised">

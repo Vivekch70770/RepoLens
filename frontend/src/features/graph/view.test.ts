@@ -19,9 +19,10 @@ const data: GraphData = {
 const opts = (o: Partial<ViewOptions> = {}): ViewOptions => ({ granularity: 'files', depth: 1, collapsed: [], expandedFolders: [], showInferred: true, hiddenLanguages: [], hideTests: false, query: '', ...o })
 
 describe('buildView', () => {
-  it('defaults medium and large graphs to folder granularity', () => {
-    expect(defaultGranularityForNodeCount(80)).toBe('folders')
-    expect(defaultGranularityForNodeCount(50)).toBe('files')
+  it('keeps typical graphs at file granularity and groups very large graphs', () => {
+    expect(defaultGranularityForNodeCount(80)).toBe('files')
+    expect(defaultGranularityForNodeCount(120)).toBe('files')
+    expect(defaultGranularityForNodeCount(121)).toBe('folders')
   })
 
   it('keeps file nodes and flags mutual edges as cyclic', () => {

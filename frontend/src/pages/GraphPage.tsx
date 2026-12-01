@@ -2,12 +2,14 @@ import {
   Background, Controls, MarkerType, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type Node,
 } from '@xyflow/react'
 import {
-  AlertTriangle, Download, Expand, Filter, Focus, GitFork, LayoutGrid, Minimize,
+  Activity, AlertTriangle, ArrowRight, Download, Expand, Filter, Focus, GitFork, Layers, LayoutGrid, Minimize,
   PanelRightClose, PanelRightOpen, RotateCcw, Search, Share2, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { EmptyState, ErrorState, GraphSkeleton, SegmentedControl } from '../components/ui'
 import { downloadJson, exportGraphImage } from '../features/graph/exportImage'
+import { moduleClusterKey } from '../features/graph/forceLayout'
 import { layoutView, NODE_H, NODE_W, type GraphLayout } from '../features/graph/layout'
 import { NetworkCanvas, type NetworkCanvasHandle } from '../features/graph/NetworkCanvas'
 import { NodeSidebar } from '../features/graph/NodeSidebar'
@@ -22,7 +24,7 @@ import {
   useGraphUi, type GraphMode, type NetworkColorBy, type NetworkSizeBy, type TreemapColorBy, type TreemapMetric,
 } from '../stores/graph'
 import { useToasts, useUi } from '../stores/ui'
-import { complexityColor, languageColor } from '../utils/format'
+import { complexityColor, formatNumber, languageColor } from '../utils/format'
 import { useAnalysis } from './AnalysisLayout'
 
 const nodeTypes = { repo: RepoNode }
@@ -35,7 +37,8 @@ const MODE_OPTIONS: { value: GraphMode; label: string; icon: JSX.Element }[] = [
 ]
 
 function GraphInner() {
-  const { id } = useAnalysis()
+  const { id, overview } = useAnalysis()
+  const location = useLocation()
   const ui = useGraphUi()
   const showInferredByDefault = useUi((s) => s.showInferredByDefault)
   const push = useToasts((s) => s.push)
@@ -52,12 +55,16 @@ function GraphInner() {
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false)
   const data = useAsync(() => api.graph(id), [id])
   const query = useDebounced(ui.query, 180)
+  const requestedMode = useMemo(() => {
+    const mode = new URLSearchParams(location.search).get('mode')
+    return mode === 'architecture' || mode === 'treemap' || mode === 'network' ? mode : 'network'
+  }, [location.search])
 
   useEffect(() => {
     useGraphUi.getState().reset()
-    useGraphUi.getState().set({ showInferred: showInferredByDefault })
+    useGraphUi.getState().set({ showInferred: showInferredByDefault, mode: requestedMode })
     fittedKey.current = null
-  }, [id, showInferredByDefault])
+  }, [id, showInferredByDefault, requestedMode])
 
   useEffect(() => {
     if (data.data && useGraphUi.getState().granularity === 'files') {
@@ -214,7 +221,7 @@ function GraphInner() {
       fittedKey.current = key
     }, 60)
     return () => clearTimeout(timer)
-  }, [id, ui.mode, ui.layout, ui.granularity, ui.focusMode, data.loading, data.data, capped.view, flow])
+  }, [id, ui.mode, ui.layout, ui.granularity, ui.depth, ui.collapsed, ui.expandedFolders, ui.focusMode, data.loading, data.data, capped.view, flow])
 
   // Center selected node in architecture view
   useEffect(() => {
@@ -251,6 +258,7 @@ function GraphInner() {
 
   const languages = [...new Set(data.data.nodes.map((n) => n.language).filter((l): l is string => !!l))].sort()
   const folders = foldersOf(data.data, 1)
+  const clusterCount = new Set(data.data.nodes.map((node) => moduleClusterKey(node.module, node.folder))).size
 
   const toggleFullscreen = async () => {
     try {
@@ -298,8 +306,8 @@ function GraphInner() {
   }
 
   return (
-    <div ref={wrapRef} className={`flex bg-bg ${fullscreen ? 'h-screen' : 'h-[calc(100dvh-62px)] min-h-[480px]'}`}>
-      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+    <div ref={wrapRef} className={`flex flex-col bg-bg ${fullscreen ? 'h-screen' : 'h-[calc(100dvh-62px)] min-h-[480px]'}`}>
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {/* Top Toolbar */}
         <div className="flex flex-wrap items-center gap-2 border-b border-line bg-panel/70 px-3 py-2 text-xs">
           <SegmentedControl
@@ -341,6 +349,7 @@ function GraphInner() {
                 value={ui.networkColorBy}
                 onChange={(e) => ui.set({ networkColorBy: e.target.value as NetworkColorBy })}
               >
+                <option value="monochrome">Color: Monochrome</option>
                 <option value="language">Color: Language</option>
                 <option value="module">Color: Module</option>
               </select>
@@ -538,9 +547,9 @@ function GraphInner() {
               </span>
             ) : ui.mode !== 'treemap' && (
               <>
-                <span className="flex items-center gap-1"><svg width="18" height="6"><line x1="0" y1="3" x2="18" y2="3" stroke="rgb(var(--accent))" strokeWidth="2" /></svg>verified</span>
-                <span className="flex items-center gap-1"><svg width="18" height="6"><line x1="0" y1="3" x2="18" y2="3" stroke="rgb(var(--warn))" strokeWidth="2" strokeDasharray="4 3" /></svg>inferred</span>
-                <span className="flex items-center gap-1"><svg width="18" height="6"><line x1="0" y1="3" x2="18" y2="3" stroke="rgb(var(--bad))" strokeWidth="2" /></svg>circular</span>
+                <span className="flex items-center gap-1"><svg width="18" height="6"><line x1="0" y1="3" x2="18" y2="3" stroke={ui.mode === 'network' ? 'rgb(var(--fg))' : 'rgb(var(--accent))'} strokeWidth="2" /></svg>verified</span>
+                <span className="flex items-center gap-1"><svg width="18" height="6"><line x1="0" y1="3" x2="18" y2="3" stroke={ui.mode === 'network' ? 'rgb(var(--muted))' : 'rgb(var(--warn))'} strokeWidth="2" strokeDasharray="4 3" /></svg>inferred</span>
+                <span className="flex items-center gap-1"><svg width="18" height="6"><line x1="0" y1="3" x2="18" y2="3" stroke={ui.mode === 'network' ? 'rgb(var(--fg))' : 'rgb(var(--bad))'} strokeWidth="2.5" /></svg>circular</span>
               </>
             )}
             <span className="font-mono tabular-nums">
@@ -590,6 +599,7 @@ function GraphInner() {
               sizeBy={ui.networkSizeBy}
               onSelect={(nid) => ui.set({ selected: nid })}
               onDoubleClickNode={handleGroupOrFileDoubleClick}
+              showLegend
             />
           ) : (
             <ReactFlow
@@ -614,17 +624,51 @@ function GraphInner() {
               />
             </ReactFlow>
           )}
+
+          {selectedNode && !inspectorCollapsed && (
+            <div
+              className="absolute inset-y-3 right-3 z-20"
+              style={{ width: 'min(336px, calc(100% - 1.5rem))' }}
+            >
+              <NodeSidebar
+                analysisId={id}
+                node={selectedNode}
+                onClose={() => ui.set({ selected: null })}
+                floating
+              />
+            </div>
+          )}
         </div>
       </div>
 
-      {selectedNode && !inspectorCollapsed && (
-        <div className="h-full border-l border-line">
-          <NodeSidebar
-            analysisId={id}
-            node={selectedNode}
-            onClose={() => ui.set({ selected: null })}
-          />
-        </div>
+      {ui.mode === 'network' && (
+        <section
+          className="grid shrink-0 grid-cols-2 items-center gap-y-2 border-t border-line bg-panel/70 px-3 py-2 sm:grid-cols-4 sm:px-5 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
+          aria-label="Repository graph statistics"
+        >
+          {[
+            { label: 'Clusters', value: formatNumber(clusterCount), detail: 'Modules represented', icon: GitFork },
+            { label: 'Dependencies', value: formatNumber(overview.analytics.graph.edges_verified), detail: 'Verified imports', icon: Layers },
+            { label: 'Cycles', value: formatNumber(overview.analytics.graph.circular_dependency_groups), detail: 'Circular dependencies', icon: RotateCcw },
+            { label: 'Complexity', value: overview.analytics.complexity.average == null ? '—' : overview.analytics.complexity.average.toFixed(2), detail: 'Average complexity', icon: Activity },
+          ].map(({ label, value, detail, icon: Icon }) => (
+            <div key={label} className="flex min-w-0 items-center gap-2.5 border-r border-line px-2 last:border-r-0">
+              <Icon className="h-5 w-5 shrink-0 text-muted" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="truncate text-[11px] font-semibold tabular-nums text-fg">
+                  <span>{value}</span><span className="ml-1.5 font-normal uppercase tracking-wide text-muted">{label}</span>
+                </p>
+                <p className="truncate text-[10px] text-muted">{detail}</p>
+              </div>
+            </div>
+          ))}
+          <Link
+            to={{ pathname: `/analysis/${id}`, hash: '#architecture-insights' }}
+            className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-md border border-line bg-raised px-3 py-2 text-[11px] font-medium text-fg transition-colors hover:border-fg/25 hover:bg-raised/80 sm:col-span-4 lg:col-span-1"
+          >
+            View insights <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+        </section>
       )}
     </div>
   )

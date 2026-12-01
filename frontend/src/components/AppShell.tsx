@@ -1,12 +1,15 @@
 import {
   BarChart3, BookOpen, FolderTree, GitCompare, GitFork, HeartPulse, History,
-  LayoutDashboard, Menu, Moon, Network, PanelLeftClose, PanelLeftOpen, Plus, Settings, Sun, X,
+  LayoutDashboard, LayoutGrid, Menu, Moon, Network, PanelLeftClose, PanelLeftOpen, Plus, Settings, Sun, X,
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useMatch } from 'react-router-dom'
+import { useGraphUi } from '../stores/graph'
 import { useUi } from '../stores/ui'
+import { PixelMosaic } from './landing/PixelMosaic'
 import { Logo } from './Logo'
 import { Toaster } from './ui'
+import './AppShell.css'
 
 const workspaceNav = [
   { to: '/history', label: 'Analyses', icon: History },
@@ -15,17 +18,24 @@ const workspaceNav = [
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 
-const analysisNav = [
+const analysisNav: {
+  path: string
+  label: string
+  icon: typeof History
+  graphMode?: 'network' | 'architecture' | 'treemap'
+}[] = [
   { path: '', label: 'Overview', icon: LayoutDashboard },
-  { path: 'graph', label: 'Graph', icon: Network },
+  { path: 'graph', label: 'Graph', icon: Network, graphMode: 'network' },
+  { path: 'graph?mode=architecture', label: 'Architecture', icon: GitFork, graphMode: 'architecture' },
+  { path: 'graph?mode=treemap', label: 'Treemap', icon: LayoutGrid, graphMode: 'treemap' },
   { path: 'explorer', label: 'Explorer', icon: FolderTree },
   { path: 'dependencies', label: 'Dependencies', icon: GitFork },
   { path: 'analytics', label: 'Analytics', icon: BarChart3 },
   { path: 'health', label: 'Health', icon: HeartPulse },
 ]
 
-function SidebarLink({ to, end, icon: Icon, label, collapsed, onClick }: {
-  to: string; end?: boolean; icon: typeof History; label: string; collapsed: boolean; onClick?: () => void
+function SidebarLink({ to, end, icon: Icon, label, collapsed, onClick, activeOverride }: {
+  to: string; end?: boolean; icon: typeof History; label: string; collapsed: boolean; onClick?: () => void; activeOverride?: boolean
 }) {
   return (
     <NavLink
@@ -33,28 +43,18 @@ function SidebarLink({ to, end, icon: Icon, label, collapsed, onClick }: {
       end={end}
       onClick={onClick}
       title={collapsed ? label : undefined}
-      className={({ isActive }) =>
-        `group flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors duration-150 ${
-          collapsed ? 'justify-center px-0' : ''
-        } ${
-          isActive
-            ? 'bg-raised text-fg ring-1 ring-line'
-            : 'text-muted hover:bg-raised/60 hover:text-fg'
-        }`
-      }
+      aria-label={collapsed ? label : undefined}
+      className={({ isActive }) => `app-sidebar-link${(activeOverride ?? isActive) ? ' is-active' : ''}${collapsed ? ' is-collapsed' : ''}`}
     >
-      {({ isActive }) => (
-        <>
-          <Icon className={`h-4 w-4 shrink-0 transition-colors ${isActive ? 'text-accent' : 'text-muted group-hover:text-fg'}`} />
-          {!collapsed && <span className="truncate">{label}</span>}
-        </>
-      )}
+      <Icon aria-hidden="true" />
+      {!collapsed && <span className="truncate">{label}</span>}
     </NavLink>
   )
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { theme, setTheme, sidebarCollapsed, toggleSidebar } = useUi()
+  const graphMode = useGraphUi((state) => state.mode)
   const location = useLocation()
   const analysisMatch = useMatch('/analysis/:id/*')
   const analysisId = analysisMatch?.params.id
@@ -90,42 +90,41 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   const sidebarContent = (collapsed: boolean, onNavigate?: () => void) => (
-    <div className="flex h-full flex-col bg-panel">
-      <div className={`flex h-12 shrink-0 items-center border-b border-line ${collapsed ? 'justify-center px-2' : 'justify-between px-3'}`}>
+    <div className={`app-sidebar-panel${collapsed ? ' is-collapsed' : ''}`}>
+      <div className={`app-sidebar-brand-row${collapsed ? ' is-collapsed' : ''}`}>
         <Link to="/" aria-label="RepoLens home" onClick={onNavigate}>
           <Logo size={24} compact={collapsed} />
         </Link>
-        {!collapsed && (
-          <button
-            type="button"
-            onClick={toggleSidebar}
-            className="hidden h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-raised hover:text-fg lg:inline-flex"
-            aria-label="Collapse sidebar"
-            title="Collapse sidebar ([)"
-          >
-            <PanelLeftClose className="h-4 w-4" />
-          </button>
-        )}
-      </div>
-
-      <div className="flex-1 space-y-4 overflow-y-auto px-2.5 py-3">
-        <div>
+        <div className="flex items-center gap-1">
           <Link
             to="/"
             onClick={onNavigate}
-            title={collapsed ? 'New analysis' : undefined}
-            className={`btn btn-primary w-full ${collapsed ? 'px-0' : 'justify-start px-2.5'} py-1.5 text-xs`}
+            className="app-sidebar-new-analysis"
+            aria-label="New analysis"
+            title="New analysis"
           >
-            <Plus className="h-3.5 w-3.5 shrink-0" />
-            {!collapsed && <span>New analysis</span>}
+            <Plus aria-hidden="true" />
+            {!collapsed && <span>New</span>}
           </Link>
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              className="app-sidebar-collapse hidden lg:inline-flex"
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar ([)"
+            >
+              <PanelLeftClose aria-hidden="true" />
+            </button>
+          )}
         </div>
+      </div>
 
-        {analysisId && (
-          <div>
-            {!collapsed && <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted/80">Repository</div>}
-            <nav className="space-y-0.5" aria-label="Repository sections">
-              {analysisNav.map(({ path, label, icon }) => (
+      <div className="app-sidebar-scroll">
+        <div>
+          {analysisId && (
+            <nav className="app-sidebar-nav" aria-label="Repository sections">
+              {analysisNav.map(({ path, label, icon, graphMode: itemMode }) => (
                 <SidebarLink
                   key={path}
                   to={path ? `/analysis/${analysisId}/${path}` : `/analysis/${analysisId}`}
@@ -134,67 +133,68 @@ export function AppShell({ children }: { children: ReactNode }) {
                   label={label}
                   collapsed={collapsed}
                   onClick={onNavigate}
+                  activeOverride={itemMode ? location.pathname === `/analysis/${analysisId}/graph` && graphMode === itemMode : undefined}
+                />
+              ))}
+            </nav>
+          )}
+
+          <div className="app-sidebar-workspace">
+            {!collapsed && <div className="app-sidebar-label">Workspace</div>}
+            <nav className="app-sidebar-nav" aria-label="Workspace">
+              {workspaceNav.map(({ to, label, icon }) => (
+                <SidebarLink
+                  key={to}
+                  to={to}
+                  icon={icon}
+                  label={label}
+                  collapsed={collapsed}
+                  onClick={onNavigate}
                 />
               ))}
             </nav>
           </div>
-        )}
-
-        <div>
-          {!collapsed && <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted/80">Workspace</div>}
-          <nav className="space-y-0.5" aria-label="Workspace">
-            {workspaceNav.map(({ to, label, icon }) => (
-              <SidebarLink
-                key={to}
-                to={to}
-                icon={icon}
-                label={label}
-                collapsed={collapsed}
-                onClick={onNavigate}
-              />
-            ))}
-          </nav>
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-line p-2.5">
+      <div className="app-sidebar-mosaic" aria-hidden="true"><PixelMosaic /></div>
+
+      <div className="app-sidebar-footer">
         <div className={`flex items-center ${collapsed ? 'flex-col gap-1.5' : 'justify-between gap-2'}`}>
           <button
             type="button"
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
             aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
             title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-            className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-raised hover:text-fg ${collapsed ? 'justify-center' : 'flex-1'}`}
+            className={`app-sidebar-theme${collapsed ? ' is-collapsed' : ''}`}
           >
-            {theme === 'dark' ? <Sun className="h-4 w-4 shrink-0" /> : <Moon className="h-4 w-4 shrink-0" />}
+            {theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
             {!collapsed && <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>}
           </button>
           {collapsed ? (
             <button
               type="button"
               onClick={toggleSidebar}
-              className="hidden h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-raised hover:text-fg lg:inline-flex"
+              className="app-sidebar-collapse hidden lg:inline-flex"
               aria-label="Expand sidebar"
               title="Expand sidebar ([)"
             >
-              <PanelLeftOpen className="h-4 w-4" />
+              <PanelLeftOpen aria-hidden="true" />
             </button>
-          ) : (
-            <span className="kbd hidden lg:inline-flex" title="Toggle sidebar">[</span>
-          )}
+          ) : <span className="app-sidebar-kbd hidden lg:inline-flex" title="Toggle sidebar">[</span>}
         </div>
       </div>
     </div>
   )
 
   return (
-    <div className="flex min-h-full bg-bg">
+    <div className="app-shell flex min-h-full bg-bg">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-accent focus:px-3 focus:py-1 focus:text-white">Skip to content</a>
 
       {/* Desktop collapsible sidebar */}
       <aside
-        className={`sticky top-0 hidden h-screen shrink-0 border-r border-line transition-[width] duration-200 ease-snappy lg:block ${
-          sidebarCollapsed ? 'w-[56px]' : 'w-[228px]'
+        className={`app-sidebar sticky top-0 hidden h-screen shrink-0 border-r transition-[width] duration-200 ease-snappy lg:block ${
+          sidebarCollapsed ? 'w-[56px]' : 'w-[210px]'
         }`}
         aria-label="Application navigation"
       >
@@ -221,7 +221,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile top bar */}
-        <header className="sticky top-0 z-30 flex h-12 items-center justify-between border-b border-line bg-bg/95 px-4 lg:hidden">
+        <header className="app-mobile-header sticky top-0 z-30 flex h-12 items-center justify-between border-b px-4 lg:hidden">
           <div className="flex items-center gap-2.5">
             <button
               type="button"

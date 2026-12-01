@@ -1,7 +1,7 @@
 import type { GraphData, GraphEdge, GraphNode } from '../../types/api'
 
 export type Granularity = 'files' | 'folders' | 'modules'
-export const FOLDER_GROUP_THRESHOLD = 50
+export const FOLDER_GROUP_THRESHOLD = 120
 
 export function defaultGranularityForNodeCount(nodeCount: number): Granularity {
   return nodeCount > FOLDER_GROUP_THRESHOLD ? 'folders' : 'files'

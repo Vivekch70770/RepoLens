@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { Granularity } from '../features/graph/view'
 
 export type GraphMode = 'network' | 'architecture' | 'treemap'
-export type NetworkColorBy = 'language' | 'module'
+export type NetworkColorBy = 'monochrome' | 'language' | 'module'
 export type NetworkSizeBy = 'degree' | 'loc'
 export type TreemapMetric = 'loc' | 'size'
 export type TreemapColorBy = 'language' | 'complexity'
@@ -47,7 +47,7 @@ const initial = {
   highlightConnected: true,
   focusMode: false,
   layout: 'GRID' as const,
-  networkColorBy: 'language' as NetworkColorBy,
+  networkColorBy: 'monochrome' as NetworkColorBy,
   networkSizeBy: 'degree' as NetworkSizeBy,
   treemapMetric: 'loc' as TreemapMetric,
   treemapColorBy: 'language' as TreemapColorBy,

@@ -5,7 +5,7 @@ import {
 import type { NetworkColorBy, NetworkSizeBy } from '../../stores/graph'
 import { useUi } from '../../stores/ui'
 import { formatNumber, languageColor, moduleColor } from '../../utils/format'
-import { runForceLayout, stepForceGraph, type ForceGraph, type ForceNode } from './forceLayout'
+import { forceGraphBounds, runForceLayout, stepForceGraph, type ForceGraph, type ForceNode } from './forceLayout'
 import type { View } from './view'
 
 export interface NetworkCanvasHandle {
@@ -25,6 +25,7 @@ interface NetworkCanvasProps {
   sizeBy: NetworkSizeBy
   onSelect: (id: string | null) => void
   onDoubleClickNode: (id: string) => void
+  showLegend?: boolean
 }
 
 interface ThemeColors {
@@ -37,6 +38,28 @@ interface ThemeColors {
   teal: string
   bad: string
   warn: string
+}
+
+interface Star {
+  x: number
+  y: number
+  radius: number
+  opacity: number
+}
+
+function noise(seed: number): number {
+  const value = Math.sin(seed * 127.1 + 78.233) * 43758.5453123
+  return value - Math.floor(value)
+}
+
+function makeStarField(width: number, height: number): Star[] {
+  const count = Math.max(32, Math.min(140, Math.round(width * height / 11000)))
+  return Array.from({ length: count }, (_, index) => ({
+    x: noise(index + 11) * width,
+    y: noise(index + 101) * height,
+    radius: 0.35 + noise(index + 211) * 0.5,
+    opacity: 0.06 + noise(index + 307) * 0.11,
+  }))
 }
 
 function readThemeColors(): ThemeColors {
@@ -58,7 +81,8 @@ function readThemeColors(): ThemeColors {
   }
 }
 
-function nodeFillColor(node: ForceNode, colorBy: NetworkColorBy): string {
+function nodeFillColor(node: ForceNode, colorBy: NetworkColorBy, colors: ThemeColors): string {
+  if (colorBy === 'monochrome') return colors.fg
   if (colorBy === 'module') {
     const key = node.viewNode.module || node.cluster
     return moduleColor(key)
@@ -78,22 +102,28 @@ function downloadBlobUrl(url: string, filename: string, revoke = false) {
 }
 
 export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(function NetworkCanvas(
-  { view, selectedId, highlightConnected, colorBy, sizeBy, onSelect, onDoubleClickNode },
+  { view, selectedId, highlightConnected, colorBy, sizeBy, onSelect, onDoubleClickNode, showLegend = false },
   ref,
 ) {
   const theme = useUi((s) => s.theme)
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ width: 900, height: 600 })
+  const stars = useMemo(() => makeStarField(size.width, size.height), [size.width, size.height])
+  const layoutOrientation = size.height > size.width * 1.1 ? 'vertical' : 'horizontal'
   const [hovered, setHovered] = useState<{ node: ForceNode; clientX: number; clientY: number } | null>(null)
   const [zoomDisplay, setZoomDisplay] = useState(100)
 
-  const graphRef = useRef<ForceGraph>({ nodes: [], links: [], indexById: new Map() })
+  const graphRef = useRef<ForceGraph>({
+    nodes: [], links: [], clusters: [], clusterLinks: [], indexById: new Map(),
+    isolatedCenter: null, isolatedRadius: 0,
+  })
   const camRef = useRef({ x: 0, y: 0, zoom: 1 })
   const colorsRef = useRef<ThemeColors>(readThemeColors())
   const drawRef = useRef<() => void>(() => {})
   const animRef = useRef<number | null>(null)
   const camAnimRef = useRef<number | null>(null)
+  const cameraInteractedRef = useRef(false)
   const alphaRef = useRef(0)
   const focusBlendRef = useRef(0)
   const dragRef = useRef<{
@@ -119,6 +149,7 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
 
   useEffect(() => {
     colorsRef.current = readThemeColors()
+    drawRef.current()
   }, [theme])
 
   // ResizeObserver for crisp HiDPI sizing
@@ -165,27 +196,17 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
   }, [])
 
   const fitCamera = useCallback((w = size.width, h = size.height, animate = false) => {
-    const nodes = graphRef.current.nodes
-    if (nodes.length === 0 || w <= 0 || h <= 0) {
+    const bounds = forceGraphBounds(graphRef.current)
+    if (!bounds || w <= 0 || h <= 0) {
       camRef.current = { x: 0, y: 0, zoom: 1 }
       setZoomDisplay(100)
       return
     }
-    let minX = Infinity
-    let minY = Infinity
-    let maxX = -Infinity
-    let maxY = -Infinity
-    for (const n of nodes) {
-      minX = Math.min(minX, n.x - n.radius - 28)
-      minY = Math.min(minY, n.y - n.radius - 20)
-      maxX = Math.max(maxX, n.x + n.radius + 28)
-      maxY = Math.max(maxY, n.y + n.radius + 20)
-    }
-    const bw = Math.max(80, maxX - minX)
-    const bh = Math.max(80, maxY - minY)
-    const pad = 0.88
-    const zoom = Math.min(1.35, Math.max(0.28, Math.min((w * pad) / bw, (h * pad) / bh)))
-    const target = { x: (minX + maxX) / 2, y: (minY + maxY) / 2, zoom }
+    const bw = Math.max(80, bounds.maxX - bounds.minX)
+    const bh = Math.max(80, bounds.maxY - bounds.minY)
+    const pad = 0.9
+    const zoom = Math.min(2.6, Math.max(0.15, Math.min((w * pad) / bw, (h * pad) / bh)))
+    const target = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2, zoom }
     if (animate) animateCameraTo(target)
     else {
       camRef.current = target
@@ -218,20 +239,15 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
     ctx.fillStyle = c.bg
     ctx.fillRect(0, 0, size.width, size.height)
 
-    // Subtle dot matrix grid aligned to world space
-    const gridStep = 28 * cam.zoom
-    if (gridStep >= 10) {
-      ctx.fillStyle = c.line
-      ctx.globalAlpha = 0.45
-      const ox = ((size.width / 2 - cam.x * cam.zoom) % gridStep + gridStep) % gridStep
-      const oy = ((size.height / 2 - cam.y * cam.zoom) % gridStep + gridStep) % gridStep
-      for (let gx = ox; gx < size.width; gx += gridStep) {
-        for (let gy = oy; gy < size.height; gy += gridStep) {
-          ctx.fillRect(gx - 0.5, gy - 0.5, 1.2, 1.2)
-        }
-      }
-      ctx.globalAlpha = 1
+    // Fixed screen-space particles keep the canvas atmospheric while the graph moves.
+    ctx.fillStyle = c.fg
+    for (const star of stars) {
+      ctx.globalAlpha = star.opacity
+      ctx.beginPath()
+      ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2)
+      ctx.fill()
     }
+    ctx.globalAlpha = 1
 
     // World transform
     ctx.translate(size.width / 2, size.height / 2)
@@ -242,6 +258,10 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
     const dimming = highlightConnected && activeFocusId !== null
     const blend = dimming ? Math.max(0.1, focusBlendRef.current) : 0
     const focusNeighbors = activeFocusId ? neighborsByNode.get(activeFocusId) : undefined
+    const averageDegree = graph.nodes.length
+      ? graph.nodes.reduce((sum, node) => sum + node.degree, 0) / graph.nodes.length
+      : 0
+    const haloThreshold = Math.max(5, averageDegree * 1.8)
 
     // 1. Draw Edges
     for (const link of graph.links) {
@@ -250,23 +270,33 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
       const connected = !dimming || a.id === activeFocusId || b.id === activeFocusId
 
       ctx.save()
-      if (link.cyclic) ctx.strokeStyle = c.bad
-      else if (link.kind === 'inferred') ctx.strokeStyle = c.warn
-      else if (connected && dimming) ctx.strokeStyle = c.accent
-      else ctx.strokeStyle = c.muted
+      if (link.cyclic) ctx.strokeStyle = c.fg
+      else if (link.kind === 'inferred') ctx.strokeStyle = c.muted
+      else if (connected && dimming) ctx.strokeStyle = c.fg
+      else ctx.strokeStyle = c.fg
 
-      ctx.globalAlpha = connected ? (dimming ? 0.24 + 0.61 * blend : 0.24) : 0.24 - 0.2 * blend
-      ctx.lineWidth = (connected && dimming ? 1.55 : Math.min(1.6, 0.75 + Math.log2(link.weight + 1) * 0.25)) / Math.max(0.6, Math.sqrt(cam.zoom))
+      ctx.globalAlpha = dimming
+        ? connected ? 0.46 + 0.3 * blend : 0.035
+        : link.cyclic ? 0.3 : link.kind === 'inferred' ? 0.075 : 0.16
+      ctx.lineWidth = (link.cyclic ? 1.05 : 0.72) / Math.max(0.15, cam.zoom)
       if (link.kind === 'inferred') ctx.setLineDash([4 / cam.zoom, 3 / cam.zoom])
 
+      const dx = b.x - a.x
+      const dy = b.y - a.y
+      const distance = Math.hypot(dx, dy) || 1
+      const direction = a.id < b.id ? 1 : -1
+      const curveScale = a.clusterIndex === b.clusterIndex ? 0.14 : 0.1
+      const curve = Math.min(54, distance * curveScale) * direction
+      const controlX = (a.x + b.x) / 2 - (dy / distance) * curve
+      const controlY = (a.y + b.y) / 2 + (dx / distance) * curve
       ctx.beginPath()
       ctx.moveTo(a.x, a.y)
-      ctx.lineTo(b.x, b.y)
+      ctx.quadraticCurveTo(controlX, controlY, b.x, b.y)
       ctx.stroke()
 
       // Directional arrowhead for highlighted edges or high zoom
-      if ((connected && dimming) || cam.zoom > 0.9) {
-        const angle = Math.atan2(b.y - a.y, b.x - a.x)
+      if ((connected && dimming) || cam.zoom > 2.2) {
+        const angle = Math.atan2(b.y - controlY, b.x - controlX)
         const tipDist = b.radius + 2.5
         const tx = b.x - Math.cos(angle) * tipDist
         const ty = b.y - Math.sin(angle) * tipDist
@@ -289,19 +319,23 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
       const isHovered = n.id === hoveredIdRef.current
       const isNeighbor = focusNeighbors?.has(n.id) ?? false
       const dimmed = dimming && !isNeighbor
-      const fill = nodeFillColor(n, colorBy)
+      const fill = nodeFillColor(n, colorBy, c)
 
       ctx.save()
       ctx.globalAlpha = dimmed ? 1 - 0.86 * blend : 1
 
-      // Outer selection / hover halo
-      if (isSelected || isHovered) {
+      // Soft halos emphasize highly connected, hovered, and selected nodes.
+      if (isSelected || isHovered || n.degree >= haloThreshold) {
+        const haloRadius = n.radius + (isSelected || isHovered ? 17 : 10) / cam.zoom
+        const halo = ctx.createRadialGradient(n.x, n.y, n.radius * 0.25, n.x, n.y, haloRadius)
+        halo.addColorStop(0, c.fg)
+        halo.addColorStop(1, 'transparent')
         ctx.beginPath()
-        ctx.arc(n.x, n.y, n.radius + 4 / Math.sqrt(cam.zoom), 0, Math.PI * 2)
-        ctx.fillStyle = isSelected ? c.accent : c.fg
-        ctx.globalAlpha = isSelected ? 0.24 : 0.16
+        ctx.arc(n.x, n.y, haloRadius, 0, Math.PI * 2)
+        ctx.fillStyle = halo
+        ctx.globalAlpha = (isSelected ? 0.42 : isHovered ? 0.32 : 0.18) * (dimmed ? 0.3 : 1)
         ctx.fill()
-        ctx.globalAlpha = 1
+        ctx.globalAlpha = dimmed ? 1 - 0.86 * blend : 1
       }
 
       // Node circle
@@ -325,29 +359,77 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
       ctx.restore()
     }
 
-    // 3. Zoom-aware collision-free labels
+    // 3. Keep directory/community labels ahead of individual file labels.
+    const placedBoxes: { x1: number; y1: number; x2: number; y2: number }[] = []
+    const clusterCandidates = [...graph.clusters].sort((a, b) => b.nodeIndices.length - a.nodeIndices.length)
+    const maxClusterLabels = cam.zoom < 0.55 && graph.clusters.length > 24 ? 16 : 40
+    let drawnClusterLabels = 0
+    for (const cluster of clusterCandidates) {
+      if (drawnClusterLabels >= maxClusterLabels) break
+      const text = cluster.label.length > 26 ? `${cluster.label.slice(0, 23)}…` : cluster.label
+      const fontSize = 12 / cam.zoom
+      ctx.font = `600 ${fontSize}px "Inter Variable", system-ui, sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      const textWidth = ctx.measureText(text).width
+      const padX = 7 / cam.zoom
+      const padY = 4 / cam.zoom
+      const lx = cluster.x
+      const ly = cluster.y - cluster.radius - 20 / cam.zoom
+      const sx = (lx - cam.x) * cam.zoom + size.width / 2
+      const sy = (ly - cam.y) * cam.zoom + size.height / 2
+      if (sx < -100 || sx > size.width + 100 || sy < -40 || sy > size.height + 40) continue
+      const screenBox = {
+        x1: sx - textWidth * cam.zoom / 2 - 7,
+        y1: sy - fontSize * cam.zoom / 2 - 4,
+        x2: sx + textWidth * cam.zoom / 2 + 7,
+        y2: sy + fontSize * cam.zoom / 2 + 4,
+      }
+      const collides = placedBoxes.some((box) =>
+        !(screenBox.x2 < box.x1 || screenBox.x1 > box.x2 || screenBox.y2 < box.y1 || screenBox.y1 > box.y2),
+      )
+      if (collides) continue
+      placedBoxes.push(screenBox)
+
+      ctx.save()
+      ctx.fillStyle = c.panel
+      ctx.strokeStyle = c.line
+      ctx.lineWidth = 1 / cam.zoom
+      ctx.globalAlpha = 0.94
+      ctx.beginPath()
+      ctx.roundRect(lx - textWidth / 2 - padX, ly - fontSize / 2 - padY, textWidth + padX * 2, fontSize + padY * 2, 6 / cam.zoom)
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = c.fg
+      ctx.globalAlpha = 1
+      ctx.fillText(text, lx, ly)
+      ctx.restore()
+      drawnClusterLabels += 1
+    }
+
+    // 4. Zoom-aware collision-free file labels.
     const labelCandidates = [...graph.nodes].sort((a, b) => {
       const aPri = (a.id === selectedId ? 10000 : 0) + (a.id === hoveredIdRef.current ? 9000 : 0) + (focusNeighbors?.has(a.id) ? 1000 : 0) + a.degree * 10 + a.radius
       const bPri = (b.id === selectedId ? 10000 : 0) + (b.id === hoveredIdRef.current ? 9000 : 0) + (focusNeighbors?.has(b.id) ? 1000 : 0) + b.degree * 10 + b.radius
       return bPri - aPri
     })
 
-    const placedBoxes: { x1: number; y1: number; x2: number; y2: number }[] = []
-    const fontSize = Math.max(9.5, Math.min(12.5, 11 / Math.pow(cam.zoom, 0.35)))
+    const fontSize = 11 / cam.zoom
     ctx.font = `500 ${fontSize}px "Inter Variable", system-ui, sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'top'
 
-    const maxLabels = cam.zoom < 0.45 ? 18 : cam.zoom < 0.75 ? 45 : cam.zoom < 1.1 ? 110 : 260
+    const maxLabels = cam.zoom < 0.45 ? 10 : cam.zoom < 0.7 ? 22 : cam.zoom < 1 ? 40 : cam.zoom < 1.55 ? 68 : graph.nodes.length
     let drawnLabels = 0
 
     for (const n of labelCandidates) {
-      const isKey = n.id === selectedId || n.id === hoveredIdRef.current || (dimming && (focusNeighbors?.has(n.id) ?? false))
-      if (!isKey) {
-        if (dimming) continue
+      const isSelectedOrHovered = n.id === selectedId || n.id === hoveredIdRef.current
+      const isKey = isSelectedOrHovered || (dimming && (focusNeighbors?.has(n.id) ?? false))
+      if (dimming && !isKey) continue
+      if (!isSelectedOrHovered) {
         if (drawnLabels >= maxLabels) continue
-        if (cam.zoom < 0.5 && n.degree < 3 && n.viewNode.kind !== 'group') continue
-        if (cam.zoom < 0.72 && n.degree < 1 && n.viewNode.kind !== 'group') continue
+        if (cam.zoom < 0.45 && n.degree < 2 && n.viewNode.kind !== 'group') continue
+        if (cam.zoom < 0.68 && n.degree < 1 && n.viewNode.kind !== 'group') continue
       }
 
       const text = n.viewNode.label
@@ -365,12 +447,18 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
       const sy = (ly - cam.y) * cam.zoom + size.height / 2
       if (sx < -80 || sx > size.width + 80 || sy < -40 || sy > size.height + 40) continue
 
-      if (!isKey) {
-        const collides = placedBoxes.some((b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2))
+      const screenBox = {
+        x1: sx - textW * cam.zoom / 2 - 4,
+        y1: sy - 2,
+        x2: sx + textW * cam.zoom / 2 + 4,
+        y2: sy + textH * cam.zoom + 2,
+      }
+      if (!isSelectedOrHovered) {
+        const collides = placedBoxes.some((b) => !(screenBox.x2 < b.x1 || screenBox.x1 > b.x2 || screenBox.y2 < b.y1 || screenBox.y1 > b.y2))
         if (collides) continue
       }
 
-      placedBoxes.push(box)
+      placedBoxes.push(screenBox)
       drawnLabels += 1
 
       ctx.save()
@@ -387,7 +475,7 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
     }
 
     ctx.restore()
-  }, [size.width, size.height, selectedId, highlightConnected, colorBy, neighborsByNode])
+  }, [size.width, size.height, selectedId, highlightConnected, colorBy, neighborsByNode, stars])
 
   useEffect(() => {
     drawRef.current = draw
@@ -395,11 +483,19 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
 
   // Build initial force layout when view or sizeBy changes
   useEffect(() => {
-    const graph = runForceLayout(view, sizeBy, view.nodes.length > 250 ? 90 : 120)
+    const graph = runForceLayout(view, sizeBy, view.nodes.length > 250 ? 90 : 120, layoutOrientation)
     graphRef.current = graph
+    cameraInteractedRef.current = false
     fitCamera(size.width, size.height)
     draw()
-  }, [view, sizeBy]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, sizeBy, layoutOrientation]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!cameraInteractedRef.current && graphRef.current.nodes.length > 0) {
+      fitCamera(size.width, size.height)
+    }
+    drawRef.current()
+  }, [fitCamera, size.width, size.height])
 
   // Smoothly animate highlight focus blend on hover/select changes
   useEffect(() => {
@@ -476,6 +572,7 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
   }, [])
 
   const zoomAt = useCallback((factor: number, clientX?: number, clientY?: number) => {
+    cameraInteractedRef.current = true
     const cam = camRef.current
     const nextZoom = Math.min(4, Math.max(0.15, cam.zoom * factor))
     if (clientX !== undefined && clientY !== undefined && canvasRef.current) {
@@ -512,7 +609,8 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
       draw()
     },
     fitView: () => {
-      fitCamera(size.width, size.height, true)
+      cameraInteractedRef.current = false
+      fitCamera(undefined, undefined, true)
     },
     exportPng: (filename: string) => {
       const canvas = canvasRef.current
@@ -536,12 +634,13 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
       const edgeSvg = graph.links.map((l) => {
         const a = graph.nodes[l.sourceIdx]
         const b = graph.nodes[l.targetIdx]
-        const stroke = l.cyclic ? c.bad : l.kind === 'inferred' ? c.warn : c.muted
+        const stroke = l.kind === 'inferred' ? c.muted : c.fg
         const dash = l.kind === 'inferred' ? ' stroke-dasharray="4 3"' : ''
-        return `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="${stroke}" stroke-opacity="0.45" stroke-width="1.2"${dash} />`
+        const width = l.cyclic ? 1.4 : 0.9
+        return `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="${stroke}" stroke-opacity="0.5" stroke-width="${width}"${dash} />`
       }).join('')
       const nodeSvg = graph.nodes.map((n) => {
-        const fill = nodeFillColor(n, colorBy)
+        const fill = nodeFillColor(n, colorBy, c)
         return `<g><circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${n.radius.toFixed(1)}" fill="${fill}" />`
           + (n.degree >= 2 || n.viewNode.kind === 'group'
             ? `<text x="${n.x.toFixed(1)}" y="${(n.y + n.radius + 11).toFixed(1)}" text-anchor="middle" font-size="10" font-family="Inter, system-ui, sans-serif" fill="${c.muted}">${esc(n.viewNode.label)}</text>`
@@ -579,6 +678,7 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
       if (Math.hypot(dx, dy) > 3) drag.moved = true
 
       if (drag.kind === 'pan') {
+        cameraInteractedRef.current = true
         camRef.current.x = drag.camX - dx / camRef.current.zoom
         camRef.current.y = drag.camY - dy / camRef.current.zoom
         draw()
@@ -651,7 +751,7 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
           }}
         >
           <div className="flex items-center gap-1.5 font-semibold text-fg">
-            <span className="h-2 w-2 rounded-full" style={{ background: nodeFillColor(hovered.node, colorBy) }} />
+            <span className="h-2 w-2 rounded-full" style={{ background: nodeFillColor(hovered.node, colorBy, colorsRef.current) }} />
             <span className="truncate">{hovered.node.viewNode.label}</span>
           </div>
           <div className="mt-0.5 truncate font-mono text-[10px] text-muted">{hovered.node.viewNode.path}</div>
@@ -674,7 +774,10 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
         </button>
         <button
           type="button"
-          onClick={() => animateCameraTo({ ...camRef.current, zoom: 1 })}
+          onClick={() => {
+            cameraInteractedRef.current = true
+            animateCameraTo({ ...camRef.current, zoom: 1 })
+          }}
           className="px-2 py-1 font-mono text-[11px] tabular-nums text-muted hover:bg-raised hover:text-fg"
           title="Reset zoom to 100%"
         >
@@ -683,13 +786,23 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
         <button type="button" onClick={() => zoomAt(1.25)} className="p-1.5 text-muted hover:bg-raised hover:text-fg" aria-label="Zoom in" title="Zoom in">
           <Plus className="h-3.5 w-3.5" />
         </button>
-        <button type="button" onClick={() => fitCamera(size.width, size.height, true)} className="p-1.5 text-muted hover:bg-raised hover:text-fg" aria-label="Fit network" title="Fit to canvas">
+        <button
+          type="button"
+          onClick={() => {
+            cameraInteractedRef.current = false
+            fitCamera(size.width, size.height, true)
+          }}
+          className="p-1.5 text-muted hover:bg-raised hover:text-fg"
+          aria-label="Fit network"
+          title="Fit to canvas"
+        >
           <Maximize2 className="h-3.5 w-3.5" />
         </button>
         <button
           type="button"
           onClick={() => {
-            graphRef.current = runForceLayout(view, sizeBy, 120)
+            graphRef.current = runForceLayout(view, sizeBy, 120, layoutOrientation)
+            cameraInteractedRef.current = false
             fitCamera()
             draw()
           }}
@@ -701,10 +814,20 @@ export const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>
         </button>
       </div>
 
-      {/* Subtle interaction hint */}
-      <div className="pointer-events-none absolute bottom-3 left-3 hidden rounded-md border border-line/80 bg-panel/90 px-2.5 py-1 text-[11px] text-muted sm:block">
-        Drag nodes to rearrange · Scroll to zoom · Click to inspect · Double-click to focus
-      </div>
+      {showLegend ? (
+        <div className="card pointer-events-none absolute bottom-3 left-3 hidden bg-panel/90 px-2.5 py-2 text-[10px] shadow-lg sm:block" role="group" aria-label="Network legend">
+          <div className="font-medium text-fg">Node size · {sizeBy === 'degree' ? 'connections' : 'lines of code'}</div>
+          <div className="mt-1 flex items-center gap-2.5 text-muted">
+            <span className="inline-flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-fg" />Low</span>
+            <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-fg" />Typical</span>
+            <span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-fg" />High</span>
+          </div>
+        </div>
+      ) : (
+        <div className="pointer-events-none absolute bottom-3 left-3 hidden rounded-md border border-line/80 bg-panel/90 px-2.5 py-1 text-[11px] text-muted sm:block">
+          Drag nodes to rearrange · Scroll to zoom · Click to inspect · Double-click to focus
+        </div>
+      )}
     </div>
   )
 })

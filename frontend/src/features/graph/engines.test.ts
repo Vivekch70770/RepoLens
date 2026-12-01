@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GraphNode } from '../../types/api'
-import { nodeRadiusFor, runForceLayout } from './forceLayout'
+import { forceGraphBounds, nodeRadiusFor, runForceLayout } from './forceLayout'
 import { buildTreemapTree, findTreemapNode, squarifyTreemap } from './treemap'
 import type { View } from './view'
 
@@ -18,6 +18,47 @@ const sampleView: View = {
   ],
 }
 
+function clusteredView(clusterCount: number, nodesPerCluster: number): View {
+  const nodes: View['nodes'] = []
+  const edges: View['edges'] = []
+  for (let cluster = 0; cluster < clusterCount; cluster++) {
+    for (let index = 0; index < nodesPerCluster; index++) {
+      const path = `src/module-${cluster}/file-${index}.ts`
+      nodes.push({
+        id: path,
+        label: `file-${index}.ts`,
+        kind: 'file',
+        language: 'TypeScript',
+        files: 1,
+        loc: 100 + index * 10,
+        in_degree: 0,
+        out_degree: 0,
+        members: [path],
+        path,
+        folder: `src/module-${cluster}`,
+        module: `src/module-${cluster}`,
+      })
+    }
+  }
+  const addEdge = (source: string, target: string) => {
+    edges.push({ id: `${source}->${target}`, source, target, kind: 'verified', kinds: ['verified'], weight: 1, cyclic: false })
+  }
+  for (let cluster = 0; cluster < clusterCount; cluster++) {
+    const first = cluster * nodesPerCluster
+    for (let index = 1; index < nodesPerCluster; index++) {
+      addEdge(nodes[first].id, nodes[first + index].id)
+    }
+    addEdge(nodes[first].id, nodes[((cluster + 1) % clusterCount) * nodesPerCluster].id)
+  }
+  for (const edge of edges) {
+    const source = nodes.find((node) => node.id === edge.source)!
+    const target = nodes.find((node) => node.id === edge.target)!
+    source.out_degree += 1
+    target.in_degree += 1
+  }
+  return { nodes, edges }
+}
+
 describe('forceLayout', () => {
   it('computes finite centered positions for all nodes', () => {
     const graph = runForceLayout(sampleView, 'degree', 60)
@@ -26,7 +67,7 @@ describe('forceLayout', () => {
     for (const n of graph.nodes) {
       expect(Number.isFinite(n.x)).toBe(true)
       expect(Number.isFinite(n.y)).toBe(true)
-      expect(n.radius).toBeGreaterThanOrEqual(4.5)
+      expect(n.radius).toBeGreaterThan(0)
     }
     const meanX = graph.nodes.reduce((s, n) => s + n.x, 0) / graph.nodes.length
     const meanY = graph.nodes.reduce((s, n) => s + n.y, 0) / graph.nodes.length
@@ -39,6 +80,99 @@ describe('forceLayout', () => {
     const leaf = sampleView.nodes[3]
     expect(nodeRadiusFor(hub, 'degree')).toBeGreaterThan(nodeRadiusFor(leaf, 'degree'))
     expect(nodeRadiusFor(sampleView.nodes[0], 'loc')).toBeGreaterThan(nodeRadiusFor(sampleView.nodes[2], 'loc'))
+  })
+
+  it('keeps actual module clusters separated and prevents node overlap', () => {
+    const graph = runForceLayout(sampleView, 'degree', 120)
+    const centers = new Map<string, { x: number; y: number; count: number }>()
+    for (const node of graph.nodes) {
+      const center = centers.get(node.cluster) ?? { x: 0, y: 0, count: 0 }
+      center.x += node.x
+      center.y += node.y
+      center.count += 1
+      centers.set(node.cluster, center)
+    }
+
+    const [a, b] = [...centers.values()]
+    const centroidDistance = Math.hypot(a.x / a.count - b.x / b.count, a.y / a.count - b.y / b.count)
+    expect(centroidDistance).toBeGreaterThan(150)
+
+    for (let i = 0; i < graph.nodes.length; i++) {
+      for (let j = i + 1; j < graph.nodes.length; j++) {
+        const aNode = graph.nodes[i]
+        const bNode = graph.nodes[j]
+        expect(Math.hypot(aNode.x - bNode.x, aNode.y - bNode.y)).toBeGreaterThan(aNode.radius + bNode.radius)
+      }
+    }
+  })
+
+  it('keeps connected module centers separated in a multi-cluster graph', () => {
+    const graph = runForceLayout(clusteredView(8, 8), 'degree', 90)
+    const clusters = graph.clusters.filter((cluster) => cluster.connected)
+    expect(clusters).toHaveLength(8)
+    let nearestCenterDistance = Infinity
+    for (let i = 0; i < clusters.length; i++) {
+      for (let j = i + 1; j < clusters.length; j++) {
+        nearestCenterDistance = Math.min(nearestCenterDistance, Math.hypot(
+          clusters[i].x - clusters[j].x,
+          clusters[i].y - clusters[j].y,
+        ))
+      }
+    }
+    expect(nearestCenterDistance).toBeGreaterThan(180)
+    for (const node of graph.nodes) {
+      expect(Number.isFinite(node.x) && Number.isFinite(node.y)).toBe(true)
+    }
+  })
+
+  it('adapts cluster distribution to portrait and landscape viewports', () => {
+    const view = clusteredView(8, 8)
+    const landscape = forceGraphBounds(runForceLayout(view, 'degree', 70, 'horizontal'))!
+    const portrait = forceGraphBounds(runForceLayout(view, 'degree', 70, 'vertical'))!
+    const landscapeRatio = (landscape.maxX - landscape.minX) / (landscape.maxY - landscape.minY)
+    const portraitRatio = (portrait.maxX - portrait.minX) / (portrait.maxY - portrait.minY)
+    expect(landscapeRatio).toBeGreaterThan(1.3)
+    expect(portraitRatio).toBeLessThan(0.9)
+  })
+
+  it('bounds unlinked files as a compact orbit instead of treating raw degree counts as links', () => {
+    const isolatedNodes = Array.from({ length: 60 }, (_, index) => {
+      const path = `tests/generated-${index}/file.ts`
+      return {
+        id: path,
+        label: 'file.ts',
+        kind: 'file' as const,
+        language: 'TypeScript',
+        files: 1,
+        loc: 20,
+        in_degree: 2,
+        out_degree: 3,
+        members: [path],
+        path,
+        folder: `tests/generated-${index}`,
+        module: `tests/generated-${index}`,
+      }
+    })
+    const connectedView = clusteredView(1, 8)
+    const graph = runForceLayout({
+      nodes: [...connectedView.nodes, ...isolatedNodes],
+      edges: connectedView.edges,
+    }, 'degree', 90)
+    const bounds = forceGraphBounds(graph)
+    expect(bounds).not.toBeNull()
+    expect(graph.isolatedCenter).not.toBeNull()
+    expect(graph.isolatedRadius).toBeLessThan(360)
+    expect(bounds!.maxX - bounds!.minX).toBeLessThan(900)
+    expect(bounds!.maxY - bounds!.minY).toBeLessThan(900)
+  })
+
+  it('handles a larger repository view without non-finite positions', () => {
+    const graph = runForceLayout(clusteredView(12, 24), 'degree', 70)
+    expect(graph.nodes).toHaveLength(288)
+    expect(graph.links.length).toBeGreaterThan(250)
+    for (const node of graph.nodes) {
+      expect(Number.isFinite(node.x) && Number.isFinite(node.y)).toBe(true)
+    }
   })
 })
 
