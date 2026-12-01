@@ -1,0 +1,17 @@
+name: Language / parser support
+description: Request or propose analysis support for a language
+labels: [parser, good first issue]
+body:
+  - type: input
+    id: lang
+    attributes: {label: Language}
+    validations: {required: true}
+  - type: textarea
+    id: syntax
+    attributes: {label: "How are imports written? How are modules resolved?", description: Examples help a lot.}
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to implement this (see docs/ADDING_A_LANGUAGE.md)

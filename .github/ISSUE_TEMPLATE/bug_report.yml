@@ -1,0 +1,18 @@
+name: Bug report
+description: Something is not working as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: {label: What happened?, description: What did you expect instead?}
+    validations: {required: true}
+  - type: textarea
+    id: steps
+    attributes: {label: Steps to reproduce, description: "Include the repository URL (if public) or a minimal ZIP."}
+    validations: {required: true}
+  - type: input
+    id: env
+    attributes: {label: Environment, placeholder: "OS, Python version, Node version, browser, Docker or local"}
+  - type: textarea
+    id: logs
+    attributes: {label: Logs / screenshots, description: "Remove tokens and private code before pasting."}
