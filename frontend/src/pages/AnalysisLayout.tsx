@@ -6,7 +6,8 @@ import { Link, NavLink, Outlet, useLocation, useOutletContext, useParams } from 
 import { DashboardSkeleton, ErrorState, GraphSkeleton, ProgressBar, ScoreRing } from '../components/ui'
 import { PixelMosaic } from '../components/landing/PixelMosaic'
 import { useAsync } from '../hooks/useAsync'
-import { api } from '../services/api'
+import { ApiError, api } from '../services/api'
+import { useActiveAnalysis } from '../stores/activeAnalysis'
 import type { Analysis, Overview } from '../types/api'
 import { formatNumber, timeAgo } from '../utils/format'
 import './AnalysisLayout.css'
@@ -197,9 +198,13 @@ export function AnalysisLayout() {
         const a = await api.get(id)
         if (stop) return
         setAnalysis(a)
+        if (a.status === 'completed') useActiveAnalysis.getState().registerCompletedAnalysis(a)
         if (a.status === 'queued' || a.status === 'running') timer = setTimeout(poll, 1000)
       } catch (e) {
-        if (!stop) setError(e instanceof Error ? e.message : 'Failed to load the analysis.')
+        if (!stop) {
+          setError(e instanceof Error ? e.message : 'Failed to load the analysis.')
+          if (e instanceof ApiError && e.status === 404) void useActiveAnalysis.getState().refresh()
+        }
       }
     }
     void poll()
@@ -221,7 +226,15 @@ export function AnalysisLayout() {
     return () => cancelAnimationFrame(frame)
   }, [isOverviewRoute, location.hash])
 
-  if (error) return <div className="p-6"><ErrorState message={error} /></div>
+  if (error) return (
+    <div className="p-6">
+      <ErrorState message={error} />
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Link className="btn btn-monochrome text-xs" to="/history">Choose another analysis</Link>
+        <Link className="btn text-xs" to="/">New analysis</Link>
+      </div>
+    </div>
+  )
   if (!analysis) {
     return (
       <div className="mx-auto max-w-[1520px] px-4 py-6 sm:px-6">
@@ -230,7 +243,15 @@ export function AnalysisLayout() {
     )
   }
   if (analysis.status === 'failed') {
-    return <div className="p-6"><ErrorState message={analysis.error ?? 'The analysis failed.'} /></div>
+    return (
+      <div className="p-6">
+        <ErrorState message={analysis.error ?? 'The analysis failed.'} />
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Link className="btn btn-monochrome text-xs" to="/history">Choose another analysis</Link>
+          <Link className="btn text-xs" to="/">New analysis</Link>
+        </div>
+      </div>
+    )
   }
   if (!done) {
     const orderedStages = ['fetching', 'scanning', 'parsing', 'graph', 'analytics', 'insights', 'saving']

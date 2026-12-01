@@ -58,6 +58,12 @@ body {
   .btn-primary {
     @apply border-accent bg-accent text-white hover:border-accent/90 hover:bg-accent/90 dark:text-zinc-950;
   }
+  .btn-monochrome {
+    @apply border-zinc-100 bg-zinc-100 text-zinc-950 hover:border-zinc-200 hover:bg-zinc-200;
+  }
+  [data-theme='light'] .btn-monochrome {
+    @apply border-zinc-300 bg-white text-zinc-950 hover:border-zinc-400 hover:bg-zinc-100;
+  }
   .btn-ghost {
     @apply border-transparent bg-transparent text-muted hover:bg-raised hover:text-fg;
   }

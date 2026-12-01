@@ -28,7 +28,7 @@ export default function SettingsPage() {
                 aria-checked={active}
                 onClick={() => ui.setTheme(t)}
                 className={`flex items-center gap-3 rounded-lg border p-3.5 text-left transition-all ${
-                  active ? 'border-accent bg-accent/10 ring-1 ring-accent/40' : 'border-line bg-bg hover:border-fg/20'
+                  active ? 'border-fg/30 bg-raised ring-1 ring-fg/15' : 'border-line bg-bg hover:border-fg/20'
                 }`}
               >
                 <div className={`flex h-9 w-9 items-center justify-center rounded-md border ${
@@ -50,7 +50,7 @@ export default function SettingsPage() {
         <label className="flex cursor-pointer items-center gap-2.5 text-[13px] text-fg">
           <input
             type="checkbox"
-            className="accent-accent"
+            className="accent-fg"
             checked={ui.showInferredByDefault}
             onChange={(e) => ui.setShowInferredByDefault(e.target.checked)}
           />
@@ -75,7 +75,7 @@ export default function SettingsPage() {
         <label className="mt-3 flex cursor-pointer items-center gap-2.5 text-[13px] text-fg">
           <input
             type="checkbox"
-            className="accent-accent"
+            className="accent-fg"
             checked={ui.rememberToken}
             onChange={(e) => ui.setRememberToken(e.target.checked)}
           />

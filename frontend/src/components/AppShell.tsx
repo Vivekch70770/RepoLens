@@ -1,11 +1,13 @@
 import {
-  BarChart3, BookOpen, FolderTree, GitCompare, GitFork, HeartPulse, History,
+  BarChart3, BookOpen, ChevronDown, FolderTree, GitBranch, GitCommitHorizontal, GitCompare, GitFork, HeartPulse, History,
   LayoutDashboard, LayoutGrid, Menu, Moon, Network, PanelLeftClose, PanelLeftOpen, Plus, Settings, Sun, X,
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link, NavLink, useLocation, useMatch } from 'react-router-dom'
+import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
+import { useActiveAnalysis } from '../stores/activeAnalysis'
 import { useGraphUi } from '../stores/graph'
 import { useUi } from '../stores/ui'
+import type { Analysis } from '../types/api'
 import { PixelMosaic } from './landing/PixelMosaic'
 import { Logo } from './Logo'
 import { Toaster } from './ui'
@@ -34,6 +36,17 @@ const analysisNav: {
   { path: 'health', label: 'Health', icon: HeartPulse },
 ]
 
+function analysisRunLabel(analysis: Analysis): string {
+  const timestamp = Date.parse(analysis.finished_at ?? analysis.created_at)
+  const run = Number.isNaN(timestamp) ? 'run date unavailable' : new Date(timestamp).toLocaleString()
+  const details = [
+    analysis.branch ? `branch ${analysis.branch}` : null,
+    analysis.commit_sha ? `commit ${analysis.commit_sha.slice(0, 7)}` : null,
+    `run ${run}`,
+  ].filter(Boolean)
+  return `${analysis.name} · ${details.join(' · ')}`
+}
+
 function SidebarLink({ to, end, icon: Icon, label, collapsed, onClick, activeOverride }: {
   to: string; end?: boolean; icon: typeof History; label: string; collapsed: boolean; onClick?: () => void; activeOverride?: boolean
 }) {
@@ -55,11 +68,29 @@ function SidebarLink({ to, end, icon: Icon, label, collapsed, onClick, activeOve
 export function AppShell({ children }: { children: ReactNode }) {
   const { theme, setTheme, sidebarCollapsed, toggleSidebar } = useUi()
   const graphMode = useGraphUi((state) => state.mode)
+  const completedAnalyses = useActiveAnalysis((state) => state.completedAnalyses)
+  const activeId = useActiveAnalysis((state) => state.activeId)
+  const refreshAnalyses = useActiveAnalysis((state) => state.refresh)
+  const setActiveAnalysisId = useActiveAnalysis((state) => state.setActiveAnalysisId)
+  const syncFromRoute = useActiveAnalysis((state) => state.syncFromRoute)
+  const activeLoading = useActiveAnalysis((state) => state.loading)
+  const activeError = useActiveAnalysis((state) => state.error)
   const location = useLocation()
+  const navigate = useNavigate()
   const analysisMatch = useMatch('/analysis/:id/*')
-  const analysisId = analysisMatch?.params.id
+  const routedAnalysisId = analysisMatch?.params.id
+  const activeAnalysis = completedAnalyses.find((analysis) => analysis.id === activeId)
+  const analysisId = activeAnalysis?.id
   const isLanding = location.pathname === '/'
   const [mobileOpen, setMobileOpen] = useState(false)
+
+  useEffect(() => {
+    void refreshAnalyses()
+  }, [refreshAnalyses])
+
+  useEffect(() => {
+    syncFromRoute(routedAnalysisId)
+  }, [routedAnalysisId, completedAnalyses, syncFromRoute])
 
   useEffect(() => {
     setMobileOpen(false)
@@ -122,6 +153,46 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="app-sidebar-scroll">
         <div>
+          {activeAnalysis ? (
+            <section className={`app-active-repository${collapsed ? ' is-collapsed' : ''}`} aria-label="Active repository">
+              {!collapsed && <label className="app-active-repository-label" htmlFor={`active-repository-${onNavigate ? 'mobile' : 'desktop'}`}>Active repository</label>}
+              <div className={`app-active-repository-control${collapsed ? ' is-collapsed' : ''}`}>
+                <GitBranch aria-hidden="true" />
+                <select
+                  id={`active-repository-${onNavigate ? 'mobile' : 'desktop'}`}
+                  className={`app-active-repository-select${collapsed ? ' is-collapsed' : ''}`}
+                  aria-label="Active repository"
+                  title={analysisRunLabel(activeAnalysis)}
+                  value={activeAnalysis.id}
+                  onChange={(event) => {
+                    const id = event.target.value
+                    setActiveAnalysisId(id)
+                    navigate(`/analysis/${id}`)
+                    onNavigate?.()
+                  }}
+                >
+                  {completedAnalyses.map((analysis) => (
+                    <option key={analysis.id} value={analysis.id}>{analysisRunLabel(analysis)}</option>
+                  ))}
+                </select>
+                <ChevronDown aria-hidden="true" />
+              </div>
+              {!collapsed && (
+                <div className="app-active-repository-meta">
+                  {activeAnalysis.branch && <span><GitBranch aria-hidden="true" />{activeAnalysis.branch}</span>}
+                  {activeAnalysis.commit_sha && <span><GitCommitHorizontal aria-hidden="true" />{activeAnalysis.commit_sha.slice(0, 7)}</span>}
+                </div>
+              )}
+            </section>
+          ) : !collapsed ? (
+            <section className="app-active-repository-empty" aria-label="No active repository">
+              <p>{activeError ? 'Saved repository context is unavailable.' : activeLoading ? 'Checking saved analyses…' : 'No completed analysis selected.'}</p>
+              <Link to="/" onClick={onNavigate} className="btn-monochrome app-active-repository-action">
+                <Plus aria-hidden="true" /> New analysis
+              </Link>
+            </section>
+          ) : null}
+
           {analysisId && (
             <nav className="app-sidebar-nav" aria-label="Repository sections">
               {analysisNav.map(({ path, label, icon, graphMode: itemMode }) => (

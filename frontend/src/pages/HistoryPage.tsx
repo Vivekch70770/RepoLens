@@ -4,12 +4,14 @@ import { Link } from 'react-router-dom'
 import { Badge, EmptyState, ErrorState, PageLoader, ScoreRing } from '../components/ui'
 import { useAsync } from '../hooks/useAsync'
 import { api } from '../services/api'
+import { useActiveAnalysis } from '../stores/activeAnalysis'
 import { useToasts } from '../stores/ui'
 import { formatNumber, timeAgo } from '../utils/format'
 
 export default function HistoryPage() {
   const list = useAsync(() => api.list(), [])
   const push = useToasts((s) => s.push)
+  const refreshActiveAnalyses = useActiveAnalysis((state) => state.refresh)
   const [query, setQuery] = useState('')
   const active = list.data?.some((a) => a.status === 'queued' || a.status === 'running')
 
@@ -23,6 +25,7 @@ export default function HistoryPage() {
     if (!window.confirm(`Delete the cached analysis of “${name}”? This cannot be undone.`)) return
     try {
       await api.remove(id)
+      await refreshActiveAnalyses()
       push('success', 'Analysis deleted.')
       list.reload()
     } catch (e) {
@@ -57,7 +60,7 @@ export default function HistoryPage() {
               />
             </div>
           )}
-          <Link to="/" className="btn btn-primary h-8 px-3 text-xs">
+          <Link to="/" className="btn btn-monochrome h-8 px-3 text-xs">
             <Plus className="h-3.5 w-3.5" /> New analysis
           </Link>
         </div>
@@ -69,7 +72,7 @@ export default function HistoryPage() {
             icon={<FolderGit2 className="h-5 w-5" />}
             title="No analyses yet"
             description="Analyse a GitHub repository or upload a ZIP archive to inspect its architecture."
-            action={<Link className="btn btn-primary" to="/">Analyse a repository</Link>}
+            action={<Link className="btn btn-monochrome" to="/">Analyse a repository</Link>}
           />
         </div>
       ) : filtered.length === 0 ? (
@@ -87,7 +90,7 @@ export default function HistoryPage() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Link to={`/analysis/${a.id}`} className="truncate font-mono text-[13px] font-semibold text-fg hover:text-accent">
+                    <Link to={`/analysis/${a.id}`} className="truncate font-mono text-[13px] font-semibold text-fg hover:underline">
                       {a.name}
                     </Link>
                     {a.branch && <Badge>{a.branch}</Badge>}

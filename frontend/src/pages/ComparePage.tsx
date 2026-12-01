@@ -178,7 +178,7 @@ function MetricBarRow({ metric, a, b }: { metric: NumericMetric; a: CompareSide;
         <span className="truncate">{metric.label}</span>
       </div>
       <div className="space-y-1.5" aria-label={`${metric.label}: ${a.name} ${formatComparisonValue(valueA)}, ${b.name} ${formatComparisonValue(valueB)}`}>
-        {[{ name: a.name, value: valueA, fill: 'bg-muted/80' }, { name: b.name, value: valueB, fill: 'bg-fg' }].map((series) => (
+        {[{ name: a.name, value: valueA, fill: 'bg-muted' }, { name: b.name, value: valueB, fill: 'bg-fg' }].map((series) => (
           <div key={series.name} className="h-2 overflow-hidden rounded-full bg-raised" title={`${series.name}: ${formatComparisonValue(series.value)}`}>
             <div
               className={`h-full rounded-full transition-[width] duration-300 ${series.fill}`}
@@ -621,7 +621,7 @@ function ComparisonDashboard({
             </div>
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted">
               <span className="inline-flex items-center gap-1.5" title={comparison.a.name}>
-                <span className="h-2 w-2 rounded-sm bg-muted/80" />
+                <span className="h-2 w-2 rounded-sm bg-muted" />
                 <span className="max-w-32 truncate">{comparison.a.name}</span>
               </span>
               <span className="inline-flex items-center gap-1.5" title={comparison.b.name}>

@@ -1,11 +1,32 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../services/api'
+import { useActiveAnalysis } from '../stores/activeAnalysis'
 import { useUi } from '../stores/ui'
+import type { Analysis } from '../types/api'
 import { AppShell } from './AppShell'
 import { Badge, EdgeBadge, EmptyState, ProgressBar, ScoreRing, SegmentedControl, StatCard } from './ui'
 
+const completedAnalysis: Analysis = {
+  id: 'test-id',
+  name: 'pallets/flask',
+  source_type: 'github',
+  source: 'https://github.com/pallets/flask',
+  branch: 'main',
+  commit_sha: '1234567890abcdef',
+  status: 'completed',
+  stage: 'completed',
+  progress: 100,
+  error: null,
+  created_at: '2026-01-01T00:00:00Z',
+  finished_at: '2026-01-01T00:01:00Z',
+  summary: { files: 10, lines_of_code: 100, functions: 2, health_score: 80, top_languages: ['Python'] },
+}
+
 describe('ui components', () => {
+  afterEach(() => vi.restoreAllMocks())
+
   it('renders stat cards and badges', () => {
     render(<StatCard label="Files" value="27" hint="16 directories" />)
     expect(screen.getByText('Files')).toBeInTheDocument()
@@ -49,17 +70,24 @@ describe('ui components', () => {
     expect(onChange).toHaveBeenCalledWith('treemap')
   })
 
-  it('renders collapsible sidebar in workspace routes and toggles dark/light theme', () => {
+  it('keeps repository navigation available on workspace routes and toggles dark/light theme', async () => {
+    vi.spyOn(api, 'list').mockResolvedValue([completedAnalysis])
+    useActiveAnalysis.setState({ activeId: null, completedAnalyses: [], loading: false, error: null })
     useUi.setState({ theme: 'dark', sidebarCollapsed: false })
-    render(
-      <MemoryRouter initialEntries={['/analysis/test-id/graph']}>
-        <AppShell>
-          <div>Graph content</div>
-        </AppShell>
-      </MemoryRouter>,
-    )
-    expect(screen.getByRole('link', { name: 'Graph' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Overview' })).toBeInTheDocument()
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/settings']}>
+          <AppShell>
+            <div>Settings content</div>
+          </AppShell>
+        </MemoryRouter>,
+      )
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.getByRole('link', { name: 'Graph' })).toHaveAttribute('href', '/analysis/test-id/graph')
+    expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/analysis/test-id')
+    expect(screen.getByRole('combobox', { name: 'Active repository' })).toHaveValue('test-id')
+    expect(screen.getByText('Settings content')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
     expect(useUi.getState().sidebarCollapsed).toBe(true)
@@ -68,5 +96,24 @@ describe('ui components', () => {
     fireEvent.click(themeButtons[0])
     expect(useUi.getState().theme).toBe('light')
     expect(document.documentElement.dataset.theme).toBe('light')
+  })
+
+  it('clears deleted context and offers a new analysis when none remain', async () => {
+    vi.spyOn(api, 'list').mockResolvedValue([])
+    useActiveAnalysis.setState({ activeId: 'deleted-id', completedAnalyses: [], loading: false, error: null })
+    useUi.setState({ sidebarCollapsed: false })
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/settings']}>
+          <AppShell><div>Settings content</div></AppShell>
+        </MemoryRouter>,
+      )
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(useActiveAnalysis.getState().activeId).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Graph' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'No active repository' })).getByRole('link', { name: 'New analysis' }))
+      .toHaveAttribute('href', '/')
   })
 })

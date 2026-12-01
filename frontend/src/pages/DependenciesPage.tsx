@@ -83,7 +83,7 @@ export default function DependenciesPage() {
                   {files.data?.items.map((f) => (
                     <tr
                       key={f.path}
-                      className={`cursor-pointer transition-colors hover:bg-raised/70 ${selected === f.path ? 'bg-accent/10' : ''}`}
+                      className={`cursor-pointer transition-colors hover:bg-raised/70 ${selected === f.path ? 'bg-fg/10' : ''}`}
                       onClick={() => setSelected(f.path)}
                       tabIndex={0}
                       onKeyDown={(e) => { if (e.key === 'Enter') setSelected(f.path) }}
@@ -121,7 +121,7 @@ export default function DependenciesPage() {
                   <ul className="max-h-40 space-y-1 overflow-auto font-mono text-xs">
                     {detail.data!.info[k].map((d) => (
                       <li key={d.path} className="flex items-center gap-2">
-                        <button className="truncate text-left text-fg/90 hover:text-accent" onClick={() => setSelected(d.path)}>{d.path}</button>
+                        <button className="truncate text-left text-fg/90 hover:text-fg" onClick={() => setSelected(d.path)}>{d.path}</button>
                         <span className="ml-auto shrink-0"><EdgeBadge kind={d.kind} reason={d.reason} /></span>
                       </li>
                     ))}
@@ -144,7 +144,7 @@ export default function DependenciesPage() {
                 </ul>
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
-                <Link className="btn btn-primary text-xs" to={`../explorer?file=${encodeURIComponent(selected)}`}>
+                <Link className="btn btn-monochrome text-xs" to={`../explorer?file=${encodeURIComponent(selected)}`}>
                   <ExternalLink className="h-3.5 w-3.5" /> Open in explorer
                 </Link>
                 <Link
@@ -172,7 +172,7 @@ export default function DependenciesPage() {
                   <ul className="mt-2 space-y-0.5 font-mono text-fg/90">
                     {c.slice(0, 12).map((p) => (
                       <li key={p} className="truncate">
-                        <button type="button" onClick={() => setSelected(p)} className="hover:text-accent hover:underline">{p}</button>
+                        <button type="button" onClick={() => setSelected(p)} className="hover:text-fg hover:underline">{p}</button>
                       </li>
                     ))}
                     {c.length > 12 && <li className="text-muted">… {c.length - 12} more</li>}

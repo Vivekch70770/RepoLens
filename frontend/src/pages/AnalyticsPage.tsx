@@ -114,7 +114,7 @@ export default function AnalyticsPage() {
                 <XAxis dataKey="ext" tick={axis} />
                 <YAxis tick={axis} allowDecimals={false} />
                 <Tooltip {...tip} cursor={{ fill: 'rgb(var(--raised))' }} />
-                <Bar dataKey="files" fill="rgb(var(--accent))" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="files" fill="rgb(var(--fg))" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

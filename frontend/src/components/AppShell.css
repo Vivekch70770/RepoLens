@@ -80,6 +80,162 @@
   padding: 16px 14px 12px;
 }
 
+.app-active-repository {
+  margin-bottom: 16px;
+}
+
+.app-active-repository-label {
+  display: block;
+  margin: 0 9px 7px;
+  color: #929299;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.app-active-repository-control {
+  position: relative;
+  display: flex;
+  height: 34px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 8px;
+  border: 1px solid #303034;
+  border-radius: 8px;
+  background: #111113;
+  color: #c7c7cc;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.app-active-repository-control:hover,
+.app-active-repository-control:focus-within {
+  border-color: #55555b;
+  background: #17171a;
+}
+
+.app-active-repository-control > svg:first-child {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  color: #929299;
+}
+
+.app-active-repository-control > svg:last-child {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  color: #85858d;
+}
+
+.app-active-repository-select {
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+  appearance: none;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #f5f5f5;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+
+.app-active-repository-select option {
+  background: #111113;
+  color: #f5f5f5;
+}
+
+.app-active-repository-meta {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  padding: 6px 8px 0;
+  color: #929299;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10px;
+}
+
+.app-active-repository-meta span {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-active-repository-meta svg {
+  width: 11px;
+  height: 11px;
+  flex: 0 0 auto;
+}
+
+.app-active-repository.is-collapsed {
+  margin-bottom: 14px;
+}
+
+.app-active-repository-control.is-collapsed {
+  width: 28px;
+  height: 34px;
+  justify-content: center;
+  margin: 0 auto;
+  padding: 0;
+}
+
+.app-active-repository-select.is-collapsed {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+.app-active-repository-empty {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 10px;
+  border: 1px solid #303034;
+  border-radius: 9px;
+  background: #111113;
+  color: #a4a4ab;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.app-active-repository-action {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid #f5f5f5;
+  border-radius: 6px;
+  background: #f5f5f5;
+  color: #09090b;
+  font-size: 11px;
+  font-weight: 600;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.app-active-repository-action:hover {
+  border-color: #d4d4d8;
+  background: #e4e4e7;
+}
+
+.app-active-repository-action svg {
+  width: 13px;
+  height: 13px;
+}
+
 .app-sidebar-nav {
   display: grid;
   gap: 3px;
@@ -146,6 +302,52 @@
   letter-spacing: 0.09em;
   line-height: 1.5;
   text-transform: uppercase;
+}
+
+[data-theme='light'] .app-active-repository-label {
+  color: #696972;
+}
+
+[data-theme='light'] .app-active-repository-control {
+  border-color: #dedee2;
+  background: #fff;
+  color: #33333a;
+}
+
+[data-theme='light'] .app-active-repository-control:hover,
+[data-theme='light'] .app-active-repository-control:focus-within {
+  border-color: #c9c9cf;
+  background: #f5f5f7;
+}
+
+[data-theme='light'] .app-active-repository-select {
+  color: #111114;
+}
+
+[data-theme='light'] .app-active-repository-select option {
+  background: #fff;
+  color: #111114;
+}
+
+[data-theme='light'] .app-active-repository-meta {
+  color: #696972;
+}
+
+[data-theme='light'] .app-active-repository-empty {
+  border-color: #dedee2;
+  background: #fff;
+  color: #5e5e67;
+}
+
+[data-theme='light'] .app-active-repository-action {
+  border-color: #c9c9cf;
+  background: #fff;
+  color: #09090b;
+}
+
+[data-theme='light'] .app-active-repository-action:hover {
+  border-color: #b4b4bc;
+  background: #f1f1f3;
 }
 
 .app-sidebar-mosaic {
